@@ -8,12 +8,14 @@ Add it in one click, check its references, and have your library everywhere you 
 </p>
 
 <p align="center">
+<a href="https://github.com/nda111/bibcat/releases/latest"><img src="https://img.shields.io/github/v/release/nda111/bibcat?filter=extension-v*&label=extension&logo=github&color=17703a" alt="Latest release of the extension"></a>
 <a href="https://bibcat.ghyeok.com/"><img src="https://img.shields.io/website?url=https%3A%2F%2Fbibcat.ghyeok.com%2F&label=bibcat.ghyeok.com&color=17703a" alt="The site"></a>
 <a href="LICENSE"><img src="https://img.shields.io/github/license/nda111/bibcat?color=17703a" alt="Licence: AGPL-3.0"></a>
 </p>
 
 <p align="center">
 <a href="https://bibcat.ghyeok.com/"><b>Open bibcat</b></a> ·
+<a href="https://github.com/nda111/bibcat/releases/latest"><b>The extension</b></a> ·
 <a href="apps/server/README.md"><b>Your own server</b></a> ·
 <a href="https://github.com/nda111/bibcat/issues">Report a problem</a>
 </p>
@@ -38,11 +40,21 @@ or title it says it has, and filed under that reference.
 - **As an app.** Install bibcat from your browser's address bar to give it a window of its own.
 - **Without a network.** Once you've opened bibcat, it works offline too (looking references up aside).
 - **With the Chrome extension.** On a paper's page, a PDF, or pdfcat, press its button to add what's there, the PDF
-  included, to the collection you choose. It isn't in the Chrome Web Store yet: build it from `apps/extension`
-  (see [Working on it](#working-on-it)) and load `apps/extension/.output/chrome-mv3` with **Load unpacked** in
-  `chrome://extensions`.
+  included, to the collection you choose. Install it by hand from the [latest release](https://github.com/nda111/bibcat/releases/latest)
+  (see [below](#installing-the-extension-by-hand)).
 - **On your own server.** Run [bibcat server](apps/server/README.md) (pip or Docker), open its address in each
   browser and sign in: the library, PDFs included, is kept there and in step between them.
+
+### Installing the extension by hand
+
+The extension isn't in the Chrome Web Store yet. It works in Chromium-based browsers: Chrome, Edge, Brave, Whale and others.
+
+1. Download `extension-v<version>.zip` from the [latest release](https://github.com/nda111/bibcat/releases/latest) and unzip it.
+2. Open `chrome://extensions` (`edge://extensions` in Edge) and turn on **Developer mode**.
+3. Click **Load unpacked** and pick the unzipped `bibcat` folder.
+
+Keep the folder where it is: the browser loads bibcat from it. When a new version is out, replace the contents of your
+`bibcat` folder with it and press **Reload** on bibcat in `chrome://extensions`. Your settings stay as they are.
 
 ## What you can do
 
@@ -84,7 +96,11 @@ npm install && npm run dev               # http://localhost:5174
 npm run build && npm run build:test -w @bibcat/extension
 python tests/run.py                      # the browser tests
 python apps/server/tests/test_api.py     # the server's
+python tools/release.py                  # the extension's release zips, in releases/
 ```
+
+Releases: set the version in `apps/extension/package.json`, write `docs/releases/extension-v<version>.md`, commit, and push
+the tag `extension-v<version>`. GitHub builds, tests and publishes it (`.github/workflows/release.yml`).
 
 `apps/web` is the app, `apps/extension` the Chrome extension, `packages/ui` its parts (shared with pdfcat),
 `apps/server` bibcat server (from tabcat's).

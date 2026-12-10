@@ -1,0 +1,79 @@
+# Releasing (as tabcat's): push a tag, and this does the rest.
+#
+#   extension-v0.2.0   the extension: its two zips (tools/release.py); a GitHub release, made the latest, with the zip to install by hand
+#                      (the store's zip is kept as this run's artifact, to upload to the Chrome Web Store when there's room there)
+#
+# Each release's notes are docs/releases/<tag>.md. Run by hand (Actions → Release → Run workflow), it builds and tests the code of the
+# branch or tag picked there, named as the tag given, and publishes nothing unless `publish` is ticked (and then only from that tag).
+name: Release
+
+on:
+  push:
+    tags: ['extension-v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to build (extension-v0.2.0)'
+        required: true
+      publish:
+        description: 'Publish it (a release); else only build and test'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  PUBLISH: ${{ github.event_name == 'push' || github.event.inputs.publish == 'true' }}
+
+jobs:
+  extension:
+    name: Extension
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}   # (the tag pushed; run by hand: the branch or tag picked to run it from)
+      - id: check
+        name: The tag, the version the code says, and its notes
+        run: |
+          case "$TAG" in extension-v*) ;; *) echo "::error::$TAG: not extension-v…"; exit 1 ;; esac
+          have=$(python3 -c "import json; print(json.load(open('apps/extension/package.json'))['version'])")
+          want="${TAG#extension-v}"
+          [ "$have" = "$want" ] || { echo "::error::$TAG, but apps/extension/package.json says $have"; exit 1; }
+          [ -s "docs/releases/$TAG.md" ] || { echo "::error::no notes: docs/releases/$TAG.md"; exit 1; }
+          echo "version=$want" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Test (the extension, in Chromium, against the app)
+        run: |
+          npm run build -w @bibcat/web
+          npm run build:test -w @bibcat/extension
+          python -m pip install --disable-pip-version-check playwright
+          python -m playwright install --with-deps chromium
+          python tests/run.py extension family
+      - name: Build
+        run: python tools/release.py extension --out out
+      - name: The store's zip, to upload by hand
+        uses: actions/upload-artifact@v4
+        with:
+          name: extension-v${{ steps.check.outputs.version }}-store
+          path: out/extension-v${{ steps.check.outputs.version }}-store.zip
+      - name: Release (the latest)
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" "out/extension-v${{ steps.check.outputs.version }}.zip" \
+            --verify-tag --title "$TAG" --notes-file "docs/releases/$TAG.md" --latest

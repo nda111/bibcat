@@ -3,8 +3,9 @@ import { defineConfig } from 'wxt'
 import { FAMILY, hello } from './family'
 
 const version: string = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
-// (unpacked, built for development or the tests: always the same ID, mlphbmgdfddbjhepeemiecogbpngaohj, which pages there may be told
-// (<app>:ext-id:bibcat); the store's build has the store's own. Only the public half is kept: nothing is signed with it)
+// (unpacked, built for development or the tests, or to install by hand from a GitHub release (--mode hand: tools/release.py): always the
+// same ID, mlphbmgdfddbjhepeemiecogbpngaohj, which pages there may be told (<app>:ext-id:bibcat); the store's build has the store's own.
+// Only the public half is kept: nothing is signed with it)
 const devKey = readFileSync(new URL('./dev-key.pub', import.meta.url), 'utf8').trim()
 
 export default defineConfig({
@@ -27,7 +28,7 @@ export default defineConfig({
     // (the settings: the linked addresses (setup.html))
     options_ui: { page: 'setup.html', open_in_tab: true },
     web_accessible_resources: [{ resources: ['hello.json', 'link.html'], matches: ['<all_urls>'] }],
-    ...((mode === 'test' || mode === 'development') && { key: devKey }),
+    ...((mode === 'test' || mode === 'development' || mode === 'hand') && { key: devKey }),
   }),
   hooks: {
     'build:publicAssets': (_wxt, files) => void files.push({ relativeDest: 'hello.json', contents: JSON.stringify(hello(version)) }),

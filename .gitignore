@@ -11,3 +11,4 @@ apps/web/public/licenses.txt
 data/
 .output/
 .wxt/
+/releases/
