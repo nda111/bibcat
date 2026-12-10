@@ -1,0 +1,33 @@
+%0 Journal Article
+%T Attention Is All You Need
+%A Vaswani, Ashish
+%A Shazeer, Noam
+%A Parmar, Niki
+%A Uszkoreit, Jakob
+%A Jones, Llion
+%A Gomez, Aidan N.
+%A Kaiser, Lukasz
+%A Polosukhin, Illia
+%D 2017
+%J Advances in Neural Information Processing Systems
+%K deep learning; sample
+
+%0 Conference Proceedings
+%T BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding
+%A Devlin, Jacob
+%A Chang, Ming-Wei
+%A Lee, Kenton
+%A Toutanova, Kristina
+%D 2019
+%B Proceedings of NAACL-HLT
+%P 4171-4186
+%K deep learning; sample
+
+%0 Book
+%T Deep Learning
+%A Goodfellow, Ian
+%A Bengio, Yoshua
+%A Courville, Aaron
+%D 2016
+%I MIT Press
+%K deep learning; sample

@@ -1,0 +1,102 @@
+<p align="center"><img src="apps/web/public/icons/app-192.png" width="96" alt=""></p>
+
+<h1 align="center">bibcat</h1>
+
+<p align="center">
+Every paper you read, kept and cited.<br>
+Add it in one click, check its references, and have your library everywhere you work.
+</p>
+
+<p align="center">
+<a href="https://bibcat.ghyeok.com/"><img src="https://img.shields.io/website?url=https%3A%2F%2Fbibcat.ghyeok.com%2F&label=bibcat.ghyeok.com&color=17703a" alt="The site"></a>
+<a href="LICENSE"><img src="https://img.shields.io/github/license/nda111/bibcat?color=17703a" alt="Licence: AGPL-3.0"></a>
+</p>
+
+<p align="center">
+<a href="https://bibcat.ghyeok.com/"><b>Open bibcat</b></a> ·
+<a href="apps/server/README.md"><b>Your own server</b></a> ·
+<a href="https://github.com/nda111/bibcat/issues">Report a problem</a>
+</p>
+
+---
+
+bibcat is a reference manager, like Zotero or Mendeley, that runs in the browser. Add papers by their DOI or arXiv
+number, from the page you're reading, from BibTeX or RIS, or by dropping PDFs on it; sort them into collections and
+tags; copy a bibliography in APA, IEEE, MLA, Harvard or Vancouver; and check that every reference is real and right.
+It's free, there's no account, and your library stays in your browser. With [bibcat server](apps/server/README.md),
+it's the same in all your browsers instead.
+
+It's one of the CSW Studio family: [pdfcat](https://github.com/nda111/pdfcat) reads and edits PDFs, and opens
+bibcat's; [tabcat](https://github.com/nda111/tabcat) keeps your tabs.
+
+## Getting started
+
+Open <https://bibcat.ghyeok.com/> and press **Add** (<kbd>N</kbd>): paste a DOI or an arXiv number, one a line, or
+some BibTeX. Or drop a `.bib`, `.ris` or CSL-JSON file, or PDFs, anywhere on the page. A PDF is looked up by the DOI
+or title it says it has, and filed under that reference.
+
+- **As an app.** Install bibcat from your browser's address bar to give it a window of its own.
+- **Without a network.** Once you've opened bibcat, it works offline too (looking references up aside).
+- **With the Chrome extension.** On a paper's page, a PDF, or pdfcat, press its button to add what's there, the PDF
+  included, to the collection you choose. It isn't in the Chrome Web Store yet: build it from `apps/extension`
+  (see [Working on it](#working-on-it)) and load `apps/extension/.output/chrome-mv3` with **Load unpacked** in
+  `chrome://extensions`.
+- **On your own server.** Run [bibcat server](apps/server/README.md) (pip or Docker), open its address in each
+  browser and sign in: the library, PDFs included, is kept there and in step between them.
+
+## What you can do
+
+**Collect.** By DOI (looked up at Crossref, then DataCite) or arXiv number, from the page you're on with the extension,
+from BibTeX, RIS or CSL-JSON, from PDFs, or by hand. Each reference keeps its PDFs, tags, collections and a note.
+
+**Sort.** Collections one inside another, and a reference in several; tags; search across titles, authors, venues,
+tags and notes, or by year, type, tag, collection and files; sort by any column. Drag references onto a collection to
+file them. **Tidy up** finds references that are in twice and merges them.
+
+**Check.** Check every reference against Crossref, DataCite and Semantic Scholar: whether it exists, and whether its
+title, authors, year and venue are right. Rest the pointer on one to check it alone. Get the results as a report in
+Word, Excel, PDF, HTML or Markdown.
+
+**Cite.** Select references and press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>: the bibliography in a style,
+copied with its formatting, and the in-text citation.
+
+**Export.** BibTeX for LaTeX, RIS and CSL-JSON for other reference managers: a collection, a selection, or everything.
+
+**Read.** Open a reference's PDF in [pdfcat](https://pdfcat.ghyeok.com/) with <kbd>Shift</kbd>+<kbd>Enter</kbd>, and
+add from pdfcat to bibcat.
+
+## Your library
+
+Your library is kept in your browser, or on a bibcat server you sign in to. Something is sent elsewhere only to look
+references up: a DOI or arXiv number you add, the title of a PDF that has no DOI, and, when you check references, the
+title, first author, DOI and arXiv number of those you check. See the [privacy statement](https://bibcat.ghyeok.com/privacy).
+
+## Questions and problems
+
+Found a bug or have an idea? Tell us in [Issues](https://github.com/nda111/bibcat/issues).
+
+## Working on it
+
+```sh
+uv sync                                  # Node.js, Playwright and the server, in .venv
+export PATH=$PWD/.venv/bin:$PATH
+npm install && npm run dev               # http://localhost:5174
+npm run build && npm run build:test -w @bibcat/extension
+python tests/run.py                      # the browser tests
+python apps/server/tests/test_api.py     # the server's
+```
+
+`apps/web` is the app, `apps/extension` the Chrome extension, `packages/ui` its parts (shared with pdfcat),
+`apps/server` bibcat server (from tabcat's).
+
+## Licence
+
+© 2026 Yu Geunhyeok. [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only).
+
+Anyone may use, change and distribute it. Who distributes a changed version, or offers it as a service over a
+network, has to publish its source under the same licence. What you keep in bibcat, and what you export from it,
+comes with no conditions at all.
+
+The name bibcat and its logo are not given by this licence: a changed version that's distributed has another name and logo.
+
+The licences of the libraries, fonts and data bibcat is made with are in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).

@@ -1,0 +1,147 @@
+// References offered to bibcat by an address (#add=…: from pdfcat, or any link): asked about before anything's added, as any site
+// could make such a link. What they are (looked up, as they are), where they'd go (this browser, or an account on a server), into which
+// collection; those already there left out to begin with. Added, the page that opened this one (pdfcat) is told how many.
+import { Button } from '@bibcat/ui/components/button'
+import { Checkbox } from '@bibcat/ui/components/checkbox'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@bibcat/ui/components/dialog'
+import { ScrollArea } from '@bibcat/ui/components/scroll-area'
+import { Select } from '@bibcat/ui/components/select'
+import { Spinner } from '@bibcat/ui/components/spinner'
+import { cn } from 'cn'
+import { Cloud, Monitor } from 'lucide-react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { toast } from 'sonner'
+import { t } from './i18n'
+import { addItems, authorsOf, byRank, clean, useLibrary, yearOf, type Csl, type Item } from './library'
+import { identify, lookUp, tidy } from './lookup'
+import { useSync } from './sync'
+
+/** As many as are taken from one address; more are left out, and that's said */
+export const MOST = 500
+/** One offered: what identifies it, or a reference as told (CSL-JSON) */
+export type Offer = { what: string } | { csl: Csl }
+type Offered = { offers: Offer[]; cut: number }
+
+// (one address after another, each asked about in turn)
+let queue: Offered[] = []
+const listeners = new Set<() => void>()
+const tell = () => listeners.forEach((l) => l())
+export function offer(offers: Offer[]) {
+  queue = [...queue, { offers: offers.slice(0, MOST), cut: Math.max(0, offers.length - MOST) }]
+  tell()
+}
+const useOffered = () => useSyncExternalStore((l) => { listeners.add(l); return () => void listeners.delete(l) }, () => queue[0] ?? null)
+const next = () => { queue = queue.slice(1); tell() }
+
+/** What an address says is offered: identifiers one a line, a reference as CSL-JSON, or several as an array of them */
+export function offersIn(text: string): Offer[] {
+  const s = text.trim()
+  if (s.startsWith('[') || s.startsWith('{')) {
+    const data = JSON.parse(s) as unknown
+    return (Array.isArray(data) ? data : [data]).filter((x): x is Record<string, unknown> => !!x && typeof x === 'object').map((x) => ({ csl: clean(tidy(x)) }))
+  }
+  return s.split(/\n+/).map((l) => l.trim()).filter(Boolean).map((what) => ({ what }))
+}
+
+// (the pages that may be told what came of it: pdfcat's, and pdfcat's own while it's made)
+const TOLD = ['https://pdfcat.ghyeok.com', 'http://localhost:5173']
+
+const norm = (s = '') => s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+const firstOf = (c: Csl) => norm(c.author?.[0]?.family ?? c.author?.[0]?.literal ?? '')
+/** It's in the library already: its DOI, or its title with its first author */
+function already(c: Csl, items: Item[]) {
+  const doi = c.DOI?.toLowerCase(), title = norm(c.title)
+  return items.some((i) => !i.trashed && ((doi && i.csl.DOI?.toLowerCase() === doi) || (title && norm(i.csl.title) === title && firstOf(i.csl) === firstOf(c))))
+}
+
+type Row = { offer: Offer; csl: Csl | null; state: 'looking' | 'found' | 'missing' | 'given' }
+
+export function OfferedDialog() {
+  const offered = useOffered(), library = useLibrary(), sync = useSync()
+  const [rows, setRows] = useState<Row[]>([]), [fill, setFill] = useState(true), [picked, setPicked] = useState<Set<number>>(new Set()), [into, setInto] = useState(''), [busy, setBusy] = useState(false)
+  const items = useMemo(() => [...library.items.values()], [library])
+
+  // Each looked up (four at a time, as the registries would have it): what identifies it, or its DOI (unless it's to be taken as it is)
+  useEffect(() => {
+    if (!offered) return
+    const stop = new AbortController()
+    const start: Row[] = offered.offers.map((o) => ('csl' in o ? { offer: o, csl: o.csl, state: fill && o.csl.DOI ? 'looking' : 'given' } : { offer: o, csl: null, state: 'looking' }))
+    setRows(start)
+    setPicked(new Set(start.map((r, k) => (r.csl && !already(r.csl, items) ? k : -1)).filter((k) => k >= 0)))
+    let at = 0
+    const work = async () => {
+      while (at < start.length && !stop.signal.aborted) {
+        const k = at++, r = start[k]!
+        if (r.state !== 'looking') continue
+        const id = 'what' in r.offer ? identify(r.offer.what) : identify(r.csl!.DOI!)
+        const found = id && (await lookUp(id, stop.signal).catch(() => null))
+        if (stop.signal.aborted) return
+        // (looked up: what the registry says; a reference given, that over what was told of it)
+        const csl = found ? ('csl' in r.offer ? { ...r.offer.csl, ...found } : found) : 'csl' in r.offer ? r.offer.csl : null
+        setRows((now) => now.map((x, j) => (j === k ? { ...x, csl, state: found ? 'found' : 'csl' in r.offer ? 'given' : 'missing' } : x)))
+        setPicked((now) => { const n = new Set(now); if (csl && !already(csl, items)) n.add(k); else n.delete(k); return n })
+      }
+    }
+    void Promise.all([work(), work(), work(), work()])
+    return () => stop.abort()
+  }, [offered, fill])
+
+  if (!offered) return null
+  const done = () => { setBusy(false); setInto(''); next() }
+  const chosen = rows.map((r, k) => (picked.has(k) && r.csl ? r.csl : null)).filter((c): c is Csl => !!c)
+  const paths = (() => {
+    const out: { value: string; label: string }[] = [], walk = (parent: string | null, before: string) => { for (const c of [...library.collections.values()].filter((x) => x.parent === parent).sort(byRank)) { out.push({ value: c.id, label: before + c.name }); walk(c.id, `${before}${c.name} › `) } }
+    walk(null, '')
+    return out
+  })()
+  const take = () => {
+    setBusy(true)
+    const added = addItems(chosen.map((c) => clean(c)), { collections: into && library.collections.has(into) ? [into] : [] })
+    toast.success(t('added', { n: String(added.length) }))
+    // (the page that sent them: told, if it's one that may be)
+    const opener = window.opener as Window | null
+    for (const origin of TOLD) try { opener?.postMessage({ source: 'bibcat', type: 'added', n: added.length }, origin) } catch { /* gone */ }
+    done()
+  }
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) done() }}>
+      <DialogContent data-offered aria-describedby={undefined} className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-xl">
+        <DialogHeader className="shrink-0"><DialogTitle>{t('offeredTitle', { n: String(rows.length) })}</DialogTitle></DialogHeader>
+        {/* (where they'd go: this browser, or the account this page is signed in to, on its server) */}
+        <p data-where className="text-muted-foreground -mt-2 flex shrink-0 items-center gap-1.5 text-xs">
+          {sync.on ? <Cloud className="size-3.5" /> : <Monitor className="size-3.5" />}
+          {sync.on ? t('offeredServer', { host: location.host, name: sync.me.name || sync.me.username }) : t('offeredBrowser')}
+        </p>
+        {offered.cut > 0 && <p className="shrink-0 text-xs text-amber-700 dark:text-amber-300">{t('offeredCut', { n: String(offered.cut), most: String(MOST) })}</p>}
+        <ScrollArea className="-mx-2 min-h-0 flex-1 *:first:px-2">
+          <ul className="flex flex-col gap-1 py-1">
+            {rows.map((r, k) => {
+              const there = r.csl && already(r.csl, items), on = picked.has(k)
+              return (
+                <li key={k} data-offer={r.state} data-there={there || undefined}>
+                  <label className={cn('flex cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors', on ? 'bg-selected' : 'hover:bg-accent/50', !r.csl && 'cursor-default opacity-60')}>
+                    <Checkbox className="mt-0.5" checked={on} disabled={!r.csl} onCheckedChange={(to) => setPicked((now) => { const n = new Set(now); if (to === true) n.add(k); else n.delete(k); return n })} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium">{r.csl?.title || ('what' in r.offer ? r.offer.what : t('untitled'))}</span>
+                      <span className="text-muted-foreground block truncate text-xs">{r.csl ? [authorsOf(r.csl), yearOf(r.csl), r.csl['container-title']].filter(Boolean).join(' · ') : r.state === 'missing' ? t('offeredMissing') : ''}</span>
+                    </span>
+                    {r.state === 'looking' && <Spinner className="mt-0.5 size-3.5 shrink-0" />}
+                    {there && <span className="bg-secondary text-muted-foreground shrink-0 rounded-full px-2 py-0.5 text-[11px]">{t('offeredThere')}</span>}
+                  </label>
+                </li>
+              )
+            })}
+          </ul>
+        </ScrollArea>
+        <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+          <label className="flex items-center gap-2"><Checkbox checked={fill} onCheckedChange={(to) => setFill(to === true)} /> {t('offeredFill')}</label>
+          <span className="ml-auto flex items-center gap-2"><span className="text-muted-foreground text-xs">{t('offeredInto')}</span><Select label={t('offeredInto')} value={into} onChange={setInto} className="h-8 max-w-56 px-2.5 text-sm font-normal" options={[{ value: '', label: t('offeredNone') }, ...paths]} /></span>
+        </div>
+        <DialogFooter className="shrink-0">
+          <Button variant="outline" onClick={done}>{t('cancel')}</Button>
+          <Button data-yes disabled={!chosen.length || busy} onClick={take}>{t('offeredAdd', { n: String(chosen.length) })}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}

@@ -1,0 +1,233 @@
+import { Button } from '@bibcat/ui/components/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@bibcat/ui/components/dialog'
+import { Spinner } from '@bibcat/ui/components/spinner'
+import { Copy, Download, FileUp, Folder, PenLine } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Checkbox } from '@bibcat/ui/components/checkbox'
+import { ScrollArea } from '@bibcat/ui/components/scroll-area'
+import { cn } from 'cn'
+import { toast } from 'sonner'
+import { cite, citeInText, FORMATS, parse, STYLES, write, type Format, type Incoming, type LibraryFile, type Style } from './formats'
+import { authorsOf, yearOf } from './library'
+import { t } from './i18n'
+import { useKept } from './kept'
+import { addCollection, addItems, libraryStore, type Csl, type Item } from './library'
+import { identify, lookUp } from './lookup'
+
+/** Several of them, from what's typed or pasted: identifiers (one a line), or BibTeX, RIS or CSL-JSON as text */
+export async function fromText(text: string, signal?: AbortSignal): Promise<{ found: Csl[]; missed: string[] }> {
+  const parsed = /^\s*[@[{]|^TY {2}- |^%0 /m.test(text) ? parse(text) : []
+  if (parsed.length) return { found: parsed, missed: [] }
+  const found: Csl[] = [], missed: string[] = []
+  for (const line of text.split(/\n|(?<=\S)\s+(?=10\.\d{4,9}\/|arxiv:|https?:)/i).map((l) => l.trim()).filter(Boolean)) {
+    const id = identify(line), csl = id && (await lookUp(id, signal).catch(() => null))
+    if (csl) found.push(csl)
+    else missed.push(line)
+  }
+  return { found, missed }
+}
+
+/** Adding references: by their DOIs or arXiv numbers, pasted as BibTeX or RIS, from a file, or written by hand */
+export function AddDialog({ open, onClose, onAdded, onImport, onByHand, also }: { open: boolean; onClose: () => void; onAdded: (items: Item[]) => void; onImport: () => void; /** one made to be written by hand (dropped if it's left empty) */ onByHand: (id: string) => void; also: Partial<Item> }) {
+  const [text, setText] = useState(''), [busy, setBusy] = useState(false)
+  useEffect(() => { if (open) setText('') }, [open])
+  async function add() {
+    setBusy(true)
+    try {
+      const { found, missed } = await fromText(text)
+      if (found.length) onAdded(addItems(found, also))
+      if (missed.length) toast.error(t('notFound', { what: missed.slice(0, 3).join(', ') + (missed.length > 3 ? '…' : '') }), { duration: 10_000 })
+      if (found.length && !missed.length) onClose()
+      else setText(missed.join('\n'))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Dialog open={open} onOpenChange={(now) => { if (!now && !busy) onClose() }}>
+      <DialogContent data-add className="sm:max-w-lg">
+        <DialogHeader><DialogTitle>{t('addTitle')}</DialogTitle><DialogDescription className="break-keep">{t('addText')}</DialogDescription></DialogHeader>
+        <textarea
+          autoFocus value={text} onChange={(e) => setText(e.currentTarget.value)} rows={5} aria-label={t('addTitle')} placeholder={'10.1109/CVPR.2016.90\narXiv:2304.07193\n@article{…}'}
+          onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && text.trim()) void add() }}
+          className="bg-card focus-visible:border-primary/60 focus-visible:ring-primary/20 resize-y rounded-md border px-3 py-2 font-mono text-sm outline-none focus-visible:ring-3"
+        />
+        <DialogFooter className="gap-2 sm:justify-between">
+          <div className="flex gap-1">
+            <Button variant="ghost" onClick={() => { onClose(); onImport() }}><FileUp /> {t('importFile')}</Button>
+            <Button variant="ghost" onClick={() => { const made = addItems([{ type: 'article-journal' }], also); onByHand(made[0]!.id); onAdded(made); onClose() }}><PenLine /> {t('byHand')}</Button>
+          </div>
+          <Button disabled={!text.trim() || busy} onClick={() => void add()}>{busy && <Spinner />}{t('add')}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** Copied as a bibliography, in the style last chosen (Ctrl+C), with its formatting where that's kept */
+export async function copyCitation(items: Item[]) {
+  let style: Style = 'apa'
+  try { style = (localStorage.getItem('bibcat:style') as Style | null) ?? 'apa' } catch { /* the first */ }
+  try {
+    const made = cite(items, style)
+    await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([made.text], { type: 'text/plain' }), 'text/html': new Blob([made.html], { type: 'text/html' }) })])
+    toast.success(t('copiedAs', { style: STYLES.find((s) => s.value === style)?.label ?? style }))
+  } catch {
+    toast.error(t('copyFailed'))
+  }
+}
+
+/** As a bibliography in a style, or as cited in the text: copied */
+export function CiteDialog({ items, onClose }: { items: Item[] | null; onClose: () => void }) {
+  const [style, setStyle] = useKept<Style>('style', 'apa')
+  const made = useMemo(() => {
+    if (!items?.length) return null
+    try { return { ...cite(items, style), inText: citeInText(items, style) } } catch (e) { console.error(e); return null }
+  }, [items, style])
+  async function copy(what: 'list' | 'inText') {
+    if (!made) return
+    try {
+      if (what === 'list') await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([made.text], { type: 'text/plain' }), 'text/html': new Blob([made.html], { type: 'text/html' }) })])
+      else await navigator.clipboard.writeText(made.inText)
+      toast.success(t('copied'))
+    } catch {
+      toast.error(t('copyFailed'))
+    }
+  }
+  return (
+    <Dialog open={!!items} onOpenChange={(now) => { if (!now) onClose() }}>
+      <DialogContent data-cite className="sm:max-w-2xl">
+        <DialogHeader><DialogTitle>{t('citeTitle', { n: String(items?.length ?? 0) })}</DialogTitle><DialogDescription className="sr-only">{t('citeTitle', { n: String(items?.length ?? 0) })}</DialogDescription></DialogHeader>
+        <Pills label={t('style')} value={style} onChange={setStyle} options={STYLES} />
+        <div data-bibliography className="bg-card max-h-[50vh] overflow-auto rounded-md border px-4 py-3 text-sm leading-relaxed select-text" dangerouslySetInnerHTML={{ __html: made?.html ?? '' }} />
+        <p className="text-muted-foreground text-sm">{t('inText')}: <span data-in-text className="text-foreground select-text">{made?.inText}</span></p>
+        <DialogFooter className="gap-2">
+          <Button variant="outline" onClick={() => void copy('inText')}><Copy /> {t('copyInText')}</Button>
+          <Button onClick={() => void copy('list')}><Copy /> {t('copyList')}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** Downloads them, in a format another program reads */
+export function ExportDialog({ items, name, onClose }: { items: Item[] | null; name: string; onClose: () => void }) {
+  const [as, setAs] = useKept<Format>('export', 'bibtex')
+  function save() {
+    if (!items) return
+    const f = FORMATS.find((x) => x.value === as)!, a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([write(items, as, libraryStore.get().collections)], { type: f.type }))
+    a.download = `${name.replace(/[\\/:*?"<>|]/g, '_') || 'bibcat'}.${f.ext}`
+    document.body.append(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(a.href), 60_000)
+    onClose()
+  }
+  return (
+    <Dialog open={!!items} onOpenChange={(now) => { if (!now) onClose() }}>
+      <DialogContent data-export className="sm:max-w-md">
+        <DialogHeader><DialogTitle>{t('exportTitle', { n: String(items?.length ?? 0) })}</DialogTitle><DialogDescription className="break-keep">{t('exportText')}</DialogDescription></DialogHeader>
+        <Pills label={t('format')} value={as} onChange={setAs} options={FORMATS} />
+        <DialogFooter><Button onClick={save}><Download /> {t('download')}</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** One of a few, each with its name */
+function Pills<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly { value: T; label: string }[]; onChange: (to: T) => void }) {
+  return (
+    <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={label}>
+      {options.map((o) => (
+        <button key={o.value} type="button" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)} className="aria-checked:border-primary/50 aria-checked:bg-selected aria-checked:text-primary hover:bg-accent/60 h-8 rounded-full border px-3 text-sm transition-colors">{o.label}</button>
+      ))}
+    </div>
+  )
+}
+
+// ---- importing a file with several references: which, chosen first
+export type Importing = { name: string; items: Incoming[]; collections: LibraryFile['collections'] }
+
+/** Its collections made here (one there already, of the same name in the same place, taken as it is), and the references chosen in them,
+ * and in `also` (where they're being added) */
+export function importChosen(what: Importing, chosen: Set<number>, also: Partial<Item>) {
+  const made = new Map<string, string>()
+  const idOf = (fileId: string): string => {
+    const known = made.get(fileId)
+    if (known) return known
+    const c = what.collections.find((x) => x.id === fileId)!, parent = c.parent && what.collections.some((x) => x.id === c.parent) ? idOf(c.parent) : (also.collections?.[0] ?? null)
+    const same = [...libraryStore.get().collections.values()].find((x) => x.name === c.name && x.parent === parent)
+    const id = same?.id ?? addCollection(c.name, parent).id
+    made.set(fileId, id)
+    return id
+  }
+  const added: Item[] = []
+  what.items.forEach((i, k) => {
+    if (!chosen.has(k)) return
+    const collections = [...new Set([...(also.collections ?? []).filter(() => !i.collections.length), ...i.collections.map(idOf)])]
+    added.push(...addItems([i.csl], { collections, tags: [...new Set([...(also.tags ?? []), ...i.tags])], note: i.note }))
+  })
+  return added
+}
+
+/** Which of a file's references to import: each checked (all to begin with; Shift: those between too), or a collection's all at once */
+export function ImportDialog({ what, onClose, onImport }: { what: Importing | null; onClose: () => void; onImport: (chosen: Set<number>) => void }) {
+  const [chosen, setChosen] = useState<Set<number>>(new Set()), last = useRef(-1)
+  useEffect(() => { if (what) { setChosen(new Set(what.items.map((_, k) => k))); last.current = -1 } }, [what])
+  if (!what) return <Dialog open={false} />
+  // (grouped by the first collection each is in, as the file has them one in another; those in none last)
+  const pathOf = (id: string): string => { const c = what.collections.find((x) => x.id === id); return c ? (c.parent ? `${pathOf(c.parent)} / ${c.name}` : c.name) : '' }
+  const groups = new Map<string, number[]>()
+  what.items.forEach((i, k) => { const g = i.collections[0] ? pathOf(i.collections[0]) : ''; groups.set(g, [...(groups.get(g) ?? []), k]) })
+  const order = [...groups.keys()].sort((a, b) => (a === '') !== (b === '') ? (a === '' ? 1 : -1) : a.localeCompare(b)), flat = order.flatMap((g) => groups.get(g)!)
+  const toggle = (ks: number[], on: boolean) => setChosen((now) => { const n = new Set(now); for (const k of ks) { if (on) n.add(k); else n.delete(k) } return n })
+  const click = (k: number, shift: boolean) => {
+    const on = !chosen.has(k)
+    if (shift && last.current >= 0) { const [a, b] = [flat.indexOf(last.current), flat.indexOf(k)].sort((x, y) => x - y); toggle(flat.slice(a!, b! + 1), on) }
+    else toggle([k], on)
+    last.current = k
+  }
+  const state = (ks: number[]) => { const n = ks.filter((k) => chosen.has(k)).length; return n === ks.length ? true : n ? 'indeterminate' as const : false }
+  return (
+    <Dialog open onOpenChange={(now) => { if (!now) onClose() }}>
+      <DialogContent data-import className="sm:max-w-xl">
+        <DialogHeader><DialogTitle>{t('importTitle', { name: what.name })}</DialogTitle><DialogDescription className="break-keep">{t(what.collections.length ? 'importTextCollections' : 'importText', { n: String(what.items.length), c: String(what.collections.length) })}</DialogDescription></DialogHeader>
+        <label className="flex items-center gap-2.5 border-b pb-2 text-sm font-medium"><Checkbox checked={state(flat)} onCheckedChange={(on) => toggle(flat, on === true)} /> {t('importAll', { n: String(chosen.size), of: String(flat.length) })}</label>
+        <ScrollArea className="max-h-[50vh]">
+          <div className="flex flex-col gap-3 pr-2">
+            {order.map((g) => (
+              <section key={g} data-import-group={g || 'none'} className="flex flex-col gap-0.5">
+                {(what.collections.length > 0) && (
+                  <label className="text-muted-foreground flex items-center gap-2.5 py-1 text-xs font-medium"><Checkbox checked={state(groups.get(g)!)} onCheckedChange={(on) => toggle(groups.get(g)!, on === true)} aria-label={g || t('unfiled')} /><Folder className="size-3.5" /> {g || t('unfiled')}</label>
+                )}
+                {groups.get(g)!.map((k) => {
+                  const i = what.items[k]!
+                  return (
+                    <label key={k} data-import-item className={cn('hover:bg-accent/60 flex cursor-pointer items-start gap-2.5 rounded-md px-1.5 py-1 text-sm transition-colors', what.collections.length > 0 && 'ml-5')} onClick={(e) => { e.preventDefault(); click(k, e.shiftKey) }}>
+                      <Checkbox className="mt-0.5" checked={chosen.has(k)} tabIndex={-1} />
+                      <span className="min-w-0 flex-1"><span className="block truncate">{i.csl.title || t('untitled')}</span><span className="text-muted-foreground block truncate text-xs">{[authorsOf(i.csl), yearOf(i.csl), i.csl['container-title']].filter(Boolean).join(' · ')}</span></span>
+                    </label>
+                  )
+                })}
+              </section>
+            ))}
+          </div>
+        </ScrollArea>
+        <DialogFooter><Button variant="outline" onClick={onClose}>{t('cancel')}</Button><Button disabled={!chosen.size} onClick={() => onImport(chosen)}><FileUp /> {t('importN', { n: String(chosen.size) })}</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** Asked first: what's about to be done, which can't be undone */
+export function Confirm({ open, title, text, action, onYes, onClose }: { open: boolean; title: string; text: string; action: string; onYes: () => void; onClose: () => void }) {
+  return (
+    <Dialog open={open} onOpenChange={(now) => { if (!now) onClose() }}>
+      <DialogContent data-confirm className="sm:max-w-md" showCloseButton={false} onOpenAutoFocus={(e) => { e.preventDefault(); (e.currentTarget as HTMLElement).querySelector<HTMLElement>('[data-yes]')?.focus() }}>
+        <DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription className="break-keep whitespace-pre-line">{text}</DialogDescription></DialogHeader>
+        <DialogFooter><Button variant="outline" onClick={onClose}>{t('cancel')}</Button><Button data-yes variant="destructive" onClick={() => { onYes(); onClose() }}>{action}</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}

@@ -1,0 +1,44 @@
+@import "@bibcat/ui/styles.css";
+
+/* What scrolls without a ScrollArea (a box with a little too much in it): as slim, and in the same colour */
+@layer base { * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted-foreground) 40%, transparent) transparent; } }
+/* Not the browser's swipe back, nor its pull to reload */
+html, body { overscroll-behavior: none; }
+/* (the search box's own clear button: there's one of ours) */
+input[type="search"]::-webkit-search-cancel-button { display: none; }
+/* A bibliography: each entry's lines after the first indented, as styles want; a numbered one's number beside it (IEEE's [1]) */
+[data-bibliography] .csl-entry { margin-bottom: .5rem; padding-left: 2rem; text-indent: -2rem; }
+[data-bibliography] .csl-entry:has(.csl-left-margin) { display: flex; gap: .5rem; padding-left: 0; text-indent: 0; }
+[data-bibliography] .csl-left-margin { flex: none; min-width: 2rem; }
+
+/* A reference changed in another browser: lit up a moment, then as it was (see ItemList) */
+@keyframes from-elsewhere { 0%, 35% { background-color: color-mix(in srgb, var(--primary) 24%, transparent); box-shadow: inset 3px 0 0 var(--primary); } }
+[data-elsewhere] { animation: from-elsewhere 1.8s ease-out; }
+@media (prefers-reduced-motion: reduce) { [data-elsewhere] { animation: none; } }
+
+/* Something dragged by the pointer: no text is selected on the way (see drag.ts) */
+.dragging, .dragging * { user-select: none !important; cursor: grabbing !important; }
+/* The columns going back to their own widths (a double click on an edge) */
+[data-easing] { transition: grid-template-columns .28s cubic-bezier(.22, 1, .36, 1); }
+
+/* The search (see SearchBox, as tabcat's): it opens a little past its width and back; it closes gliding, not past (the glass would be
+   cut), the words gone first, and gives a squish as it stops */
+.search-box { --spring: cubic-bezier(.34, 1.45, .55, 1); width: 32px; transition: width .24s cubic-bezier(.3, .8, .4, 1), border-color .15s, background-color .15s, box-shadow .15s; }
+.search-box[data-search=open] { width: min(260px, 45vw); transition: width .32s var(--spring), border-color .15s, background-color .15s, box-shadow .15s; }
+header[data-searching] .search-box[data-search=open] { width: 100%; max-width: none; flex: 1; }
+.search-box .search-words { opacity: 0; transition: opacity .12s; }
+.search-box[data-search=open] .search-words { opacity: 1; transition: opacity .15s .12s; }
+.search-box[data-settle] { animation: search-settle .3s ease-out; }
+@keyframes search-settle { 0% { transform: scale(1); } 35% { transform: scale(.86, 1.08); } 65% { transform: scale(1.06, .96); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .search-box, .search-box[data-search=open] { transition: none; } .search-box[data-settle] { animation: none; } }
+/* A name too long for its room fades out at its end, rather than three dots */
+.fades-out { overflow: hidden; white-space: nowrap; }
+.fades-out[data-over] { mask-image: linear-gradient(to right, black calc(100% - 24px), transparent); }
+/* A phone searching: the head is the search only; what else is there fades and folds away, and comes back after */
+header > :not(.search-box) { transition: opacity .18s, max-width .26s cubic-bezier(.3, .8, .4, 1), margin .26s, padding .26s; max-width: 60vw; }
+header[data-searching] > :not(.search-box) { opacity: 0; max-width: 0; margin: 0; padding-inline: 0; border-width: 0; overflow: hidden; pointer-events: none; }
+header { transition: column-gap .26s; }
+header[data-searching] { column-gap: 0; }
+/* What's between a path's first and last fades at both its ends (see PathText) */
+.fades-end { mask-image: linear-gradient(to right, black calc(100% - 14px), transparent); }
+.fades-both { mask-image: linear-gradient(to right, transparent, black 10px, black calc(100% - 10px), transparent); }

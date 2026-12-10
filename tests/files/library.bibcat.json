@@ -1,0 +1,761 @@
+{
+  "format": "bibcat-library",
+  "version": 1,
+  "collections": [
+    {
+      "id": "vision",
+      "name": "Vision",
+      "parent": null
+    },
+    {
+      "id": "detection",
+      "name": "Detection and segmentation",
+      "parent": "vision"
+    },
+    {
+      "id": "language",
+      "name": "Language models",
+      "parent": null
+    },
+    {
+      "id": "foundations",
+      "name": "Foundations",
+      "parent": null
+    },
+    {
+      "id": "reading",
+      "name": "To read",
+      "parent": null
+    }
+  ],
+  "items": [
+    {
+      "csl": {
+        "author": [
+          {
+            "given": "Kaiming",
+            "family": "He"
+          },
+          {
+            "given": "Xiangyu",
+            "family": "Zhang"
+          },
+          {
+            "given": "Shaoqing",
+            "family": "Ren"
+          },
+          {
+            "given": "Jian",
+            "family": "Sun"
+          }
+        ],
+        "container-title": "2016 IEEE Conference on Computer Vision and Pattern Recognition (CVPR)",
+        "DOI": "10.1109/CVPR.2016.90",
+        "issued": {
+          "date-parts": [
+            [
+              2016
+            ]
+          ]
+        },
+        "page": "770-778",
+        "title": "Deep Residual Learning for Image Recognition",
+        "type": "paper-conference"
+      },
+      "tags": [
+        "backbone",
+        "classic"
+      ],
+      "note": "Skip connections make very deep networks trainable. Table 3 compares depths.",
+      "collections": [
+        "vision"
+      ]
+    },
+    {
+      "csl": {
+        "author": [
+          {
+            "given": "Alexey",
+            "family": "Dosovitskiy"
+          },
+          {
+            "given": "Lucas",
+            "family": "Beyer"
+          },
+          {
+            "given": "Alexander",
+            "family": "Kolesnikov"
+          },
+          {
+            "given": "Dirk",
+            "family": "Weissenborn"
+          },
+          {
+            "given": "Xiaohua",
+            "family": "Zhai"
+          },
+          {
+            "given": "Thomas",
+            "family": "Unterthiner"
+          },
+          {
+            "given": "Mostafa",
+            "family": "Dehghani"
+          },
+          {
+            "given": "Matthias",
+            "family": "Minderer"
+          },
+          {
+            "given": "Georg",
+            "family": "Heigold"
+          },
+          {
+            "given": "Sylvain",
+            "family": "Gelly"
+          },
+          {
+            "given": "Jakob",
+            "family": "Uszkoreit"
+          },
+          {
+            "given": "Neil",
+            "family": "Houlsby"
+          }
+        ],
+        "container-title": "International Conference on Learning Representations (ICLR)",
+        "issued": {
+          "date-parts": [
+            [
+              2021
+            ]
+          ]
+        },
+        "title": "An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale",
+        "type": "paper-conference",
+        "URL": "https://arxiv.org/abs/2010.11929"
+      },
+      "tags": [
+        "transformer"
+      ],
+      "collections": [
+        "vision"
+      ]
+    },
+    {
+      "csl": {
+        "author": [
+          {
+            "given": "Jia",
+            "family": "Deng"
+          },
+          {
+            "given": "Wei",
+            "family": "Dong"
+          },
+          {
+            "given": "Richard",
+            "family": "Socher"
+          },
+          {
+            "given": "Li-Jia",
+            "family": "Li"
+          },
+          {
+            "given": "Kai",
+            "family": "Li"
+          },
+          {
+            "given": "Li",
+            "family": "Fei-Fei"
+          }
+        ],
+        "container-title": "2009 IEEE Conference on Computer Vision and Pattern Recognition",
+        "DOI": "10.1109/CVPR.2009.5206848",
+        "issued": {
+          "date-parts": [
+            [
+              2009
+            ]
+          ]
+        },
+        "page": "248-255",
+        "title": "ImageNet: A Large-Scale Hierarchical Image Database",
+        "type": "paper-conference"
+      },
+      "collections": [
+        "vision"
+      ]
+    },
+    {
+      "csl": {
+        "author": [
+          {
+            "given": "Maxime",
+            "family": "Oquab"
+          },
+          {
+            "given": "Timothée",
+            "family": "Darcet"
+          },
+          {
+            "given": "Théo",
+            "family": "Moutakanni"
+          },
+          {
+            "family": "others"
+          }
+        ],
+        "container-title": "arXiv preprint arXiv:2304.07193",
+        "issued": {
+          "date-parts": [
+            [
+              2023
+            ]
+          ]
+        },
+        "title": "DINOv2: Learning Robust Visual Features without Supervision",
+        "type": "article-journal",
+        "URL": "https://arxiv.org/abs/2304.07193"
+      },
+      "collections": [
+        "vision",
+        "reading"
+      ]
+    },
+    {
+      "csl": {
+        "author": [
+          {
+            "given": "Olaf",
+            "family": "Ronneberger"
+          },
+          {
+            "given": "Philipp",
+            "family": "Fischer"
+          },
+          {
+            "given": "Thomas",
+            "family": "Brox"
+          }
+        ],
+        "container-title": "Medical Image Computing and Computer-Assisted Intervention (MICCAI)",
+        "DOI": "10.1007/978-3-319-24574-4_28",
+        "issued": {
+          "date-parts": [
+            [
+              2015
+            ]
+          ]
+        },
+        "page": "234-241",
+        "publisher": "Springer",
+        "title": "U-Net: Convolutional Networks for Biomedical Image Segmentation",
+        "type": "paper-conference"
+      },
+      "collections": [
+        "detection"
+      ]
+    },
+    {
+      "csl": {
+        "author": [
+          {
+            "given": "Joseph",
+            "family": "Redmon"
+          },
+          {
+            "given": "Santosh",
+            "family": "Divvala"
+          },
+          {
+            "given": "Ross",
+            "family": "Girshick"
+          },
+          {
+            "given": "Ali",
+            "family": "Farhadi"
+          }
+        ],
+        "container-title": "2016 IEEE Conference on Computer Vision and Pattern Recognition (CVPR)",
+        "DOI": "10.1109/CVPR.2016.91",
+        "issued": {
+          "date-parts": [
+            [
+              2016
+            ]
+          ]
+        },
+        "page": "779-788",
+        "title": "You Only Look Once: Unified, Real-Time Object Detection",
+        "type": "paper-conference"
+      },
+      "collections": [
+        "detection"
+      ]
+    },
+    {
+      "csl": {
+        "author": [
+          {
+            "given": "Kaiming",
+            "family": "He"
+          },
+          {
+            "given": "Georgia",
+            "family": "Gkioxari"
+          },
+          {
+            "given": "Piotr",
+            "family": "Dollár"
+          },
+          {
+            "given": "Ross",
+            "family": "Girshick"
+          }
+        ],
+        "container-title": "2017 IEEE International Conference on Computer Vision (ICCV)",
+        "DOI": "10.1109/ICCV.2017.322",
+        "issued": {
+          "date-parts": [
+            [
+              2017
+            ]
+          ]
+        },
+        "page": "2980-2988",
+        "title": "Mask R-CNN",
+        "type": "paper-conference"
+      },
+      "collections": [
+        "detection"
+      ]
+    },
+    {
+      "csl": {
+        "author": [
+          {
+            "given": "Ashish",
+            "family": "Vaswani"
+          },
+          {
+            "given": "Noam",
+            "family": "Shazeer"
+          },
+          {
+            "given": "Niki",
+            "family": "Parmar"
+          },
+          {
+            "given": "Jakob",
+            "family": "Uszkoreit"
+          },
+          {
+            "given": "Llion",
+            "family": "Jones"
+          },
+          {
+            "given": "Aidan N.",
+            "family": "Gomez"
+          },
+          {
+            "given": "Lukasz",
+            "family": "Kaiser"
+          },
+          {
+            "given": "Illia",
+            "family": "Polosukhin"
+          }
+        ],
+        "container-title": "Advances in Neural Information Processing Systems",
+        "issued": {
+          "date-parts": [
+            [
+              2017
+            ]
+          ]
+        },
+        "title": "Attention Is All You Need",
+        "type": "paper-conference",
+        "URL": "https://arxiv.org/abs/1706.03762",
+        "volume": "30"
+      },
+      "tags": [
+        "transformer",
+        "classic"
+      ],
+      "collections": [
+        "language"
+      ]
+    },
+    {
+      "csl": {
+        "author": [
+          {
+            "given": "Jacob",
+            "family": "Devlin"
+          },
+          {
+            "given": "Ming-Wei",
+            "family": "Chang"
+          },
+          {
+            "given": "Kenton",
+            "family": "Lee"
+          },
+          {
+            "given": "Kristina",
+            "family": "Toutanova"
+          }
+        ],
+        "container-title": "Proceedings of the 2019 Conference of the North American Chapter of the Association for Computational Linguistics",
+        "DOI": "10.18653/v1/N19-1423",
+        "issued": {
+          "date-parts": [
+            [
+              2019
+            ]
+          ]
+        },
+        "page": "4171-4186",
+        "title": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+        "type": "paper-conference"
+      },
+      "collections": [
+        "language"
+      ]
+    },
+    {
+      "csl": {
+        "author": [
+          {
+            "given": "Tom B.",
+            "family": "Brown"
+          },
+          {
+            "given": "Benjamin",
+            "family": "Mann"
+          },
+          {
+            "given": "Nick",
+            "family": "Ryder"
+          },
+          {
+            "given": "Melanie",
+            "family": "Subbiah"
+          },
+          {
+            "family": "others"
+          }
+        ],
+        "container-title": "Advances in Neural Information Processing Systems",
+        "issued": {
+          "date-parts": [
+            [
+              2020
+            ]
+          ]
+        },
+        "page": "1877-1901",
+        "title": "Language Models are Few-Shot Learners",
+        "type": "paper-conference",
+        "URL": "https://arxiv.org/abs/2005.14165",
+        "volume": "33"
+      },
+      "note": "In-context learning; see Section 3 for the few-shot results.",
+      "collections": [
+        "language"
+      ]
+    },
+    {
+      "csl": {
+        "author": [
+          {
+            "given": "Alec",
+            "family": "Radford"
+          },
+          {
+            "given": "Jong Wook",
+            "family": "Kim"
+          },
+          {
+            "given": "Chris",
+            "family": "Hallacy"
+          },
+          {
+            "given": "Aditya",
+            "family": "Ramesh"
+          },
+          {
+            "family": "others"
+          }
+        ],
+        "container-title": "Proceedings of the 38th International Conference on Machine Learning (ICML)",
+        "issued": {
+          "date-parts": [
+            [
+              2021
+            ]
+          ]
+        },
+        "page": "8748-8763",
+        "title": "Learning Transferable Visual Models From Natural Language Supervision",
+        "type": "paper-conference",
+        "URL": "https://arxiv.org/abs/2103.00020"
+      },
+      "collections": [
+        "language",
+        "reading"
+      ]
+    },
+    {
+      "csl": {
+        "author": [
+          {
+            "family": "Hugging Face"
+          }
+        ],
+        "issued": {
+          "date-parts": [
+            [
+              2024
+            ]
+          ]
+        },
+        "note": "Accessed 2026-12-10",
+        "title": "Transformers documentation",
+        "type": "document",
+        "URL": "https://huggingface.co/docs/transformers"
+      },
+      "collections": [
+        "language"
+      ]
+    },
+    {
+      "csl": {
+        "author": [
+          {
+            "given": "Yann",
+            "family": "LeCun"
+          },
+          {
+            "given": "Léon",
+            "family": "Bottou"
+          },
+          {
+            "given": "Yoshua",
+            "family": "Bengio"
+          },
+          {
+            "given": "Patrick",
+            "family": "Haffner"
+          }
+        ],
+        "container-title": "Proceedings of the IEEE",
+        "DOI": "10.1109/5.726791",
+        "issue": "11",
+        "issued": {
+          "date-parts": [
+            [
+              1998
+            ]
+          ]
+        },
+        "page": "2278-2324",
+        "title": "Gradient-Based Learning Applied to Document Recognition",
+        "type": "article-journal",
+        "volume": "86"
+      },
+      "collections": [
+        "foundations"
+      ]
+    },
+    {
+      "csl": {
+        "author": [
+          {
+            "given": "Yann",
+            "family": "LeCun"
+          },
+          {
+            "given": "Yoshua",
+            "family": "Bengio"
+          },
+          {
+            "given": "Geoffrey",
+            "family": "Hinton"
+          }
+        ],
+        "container-title": "Nature",
+        "DOI": "10.1038/nature14539",
+        "issue": "7553",
+        "issued": {
+          "date-parts": [
+            [
+              2015
+            ]
+          ]
+        },
+        "page": "436-444",
+        "title": "Deep learning",
+        "type": "article-journal",
+        "volume": "521"
+      },
+      "collections": [
+        "foundations"
+      ]
+    },
+    {
+      "csl": {
+        "author": [
+          {
+            "given": "Nitish",
+            "family": "Srivastava"
+          },
+          {
+            "given": "Geoffrey",
+            "family": "Hinton"
+          },
+          {
+            "given": "Alex",
+            "family": "Krizhevsky"
+          },
+          {
+            "given": "Ilya",
+            "family": "Sutskever"
+          },
+          {
+            "given": "Ruslan",
+            "family": "Salakhutdinov"
+          }
+        ],
+        "container-title": "Journal of Machine Learning Research",
+        "issue": "56",
+        "issued": {
+          "date-parts": [
+            [
+              2014
+            ]
+          ]
+        },
+        "page": "1929-1958",
+        "title": "Dropout: A Simple Way to Prevent Neural Networks from Overfitting",
+        "type": "article-journal",
+        "volume": "15"
+      },
+      "collections": [
+        "foundations"
+      ]
+    },
+    {
+      "csl": {
+        "author": [
+          {
+            "given": "Diederik P.",
+            "family": "Kingma"
+          },
+          {
+            "given": "Jimmy",
+            "family": "Ba"
+          }
+        ],
+        "container-title": "International Conference on Learning Representations (ICLR)",
+        "issued": {
+          "date-parts": [
+            [
+              2015
+            ]
+          ]
+        },
+        "title": "Adam: A Method for Stochastic Optimization",
+        "type": "paper-conference",
+        "URL": "https://arxiv.org/abs/1412.6980"
+      },
+      "collections": [
+        "foundations"
+      ]
+    },
+    {
+      "csl": {
+        "author": [
+          {
+            "given": "Ian",
+            "family": "Goodfellow"
+          },
+          {
+            "given": "Yoshua",
+            "family": "Bengio"
+          },
+          {
+            "given": "Aaron",
+            "family": "Courville"
+          }
+        ],
+        "ISBN": "9780262035613",
+        "issued": {
+          "date-parts": [
+            [
+              2016
+            ]
+          ]
+        },
+        "publisher": "MIT Press",
+        "title": "Deep Learning",
+        "type": "book"
+      },
+      "tags": [
+        "textbook"
+      ],
+      "collections": [
+        "foundations"
+      ]
+    },
+    {
+      "csl": {
+        "author": [
+          {
+            "given": "Christopher M.",
+            "family": "Bishop"
+          }
+        ],
+        "ISBN": "9780387310732",
+        "issued": {
+          "date-parts": [
+            [
+              2006
+            ]
+          ]
+        },
+        "publisher": "Springer",
+        "title": "Pattern Recognition and Machine Learning",
+        "type": "book"
+      },
+      "tags": [
+        "textbook"
+      ],
+      "collections": [
+        "foundations"
+      ]
+    },
+    {
+      "csl": {
+        "type": "article-journal",
+        "title": "An article in no collection",
+        "author": [
+          {
+            "family": "Example",
+            "given": "Ada"
+          }
+        ],
+        "issued": {
+          "date-parts": [
+            [
+              2024
+            ]
+          ]
+        },
+        "container-title": "Journal of Examples"
+      }
+    }
+  ]
+}

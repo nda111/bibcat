@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bibcat-server"
+version = "0.1.0"
+description = "Your own bibcat server: hosts the bibcat library with accounts, for your own computers"
+readme = "README.md"
+license = { text = "AGPL-3.0-only" }
+requires-python = ">=3.10"
+dependencies = ["fastapi>=0.110", "uvicorn>=0.27", "segno>=1.5", "zeroconf>=0.131"]  # (segno: the two-step sign-in's QR code; zeroconf: bibcat.local, see mdns.py)
+
+[project.scripts]
+bibcat-server = "bibcat_server.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["bibcat_server*"]
+
+[tool.setuptools.package-data]
+bibcat_server = ["pages/*"]

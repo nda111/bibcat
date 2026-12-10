@@ -1,0 +1,112 @@
+[
+  {
+    "author": [
+      {
+        "given": "Ashish",
+        "family": "Vaswani"
+      },
+      {
+        "given": "Noam",
+        "family": "Shazeer"
+      },
+      {
+        "given": "Niki",
+        "family": "Parmar"
+      },
+      {
+        "given": "Jakob",
+        "family": "Uszkoreit"
+      },
+      {
+        "given": "Llion",
+        "family": "Jones"
+      },
+      {
+        "given": "Aidan N.",
+        "family": "Gomez"
+      },
+      {
+        "given": "Lukasz",
+        "family": "Kaiser"
+      },
+      {
+        "given": "Illia",
+        "family": "Polosukhin"
+      }
+    ],
+    "container-title": "Advances in Neural Information Processing Systems",
+    "id": "vaswani2017attention",
+    "citation-key": "vaswani2017attention",
+    "issued": {
+      "date-parts": [
+        [
+          2017
+        ]
+      ]
+    },
+    "title": "Attention Is All You Need",
+    "type": "article-journal",
+    "volume": "30"
+  },
+  {
+    "author": [
+      {
+        "given": "Jacob",
+        "family": "Devlin"
+      },
+      {
+        "given": "Ming-Wei",
+        "family": "Chang"
+      },
+      {
+        "given": "Kenton",
+        "family": "Lee"
+      },
+      {
+        "given": "Kristina",
+        "family": "Toutanova"
+      }
+    ],
+    "container-title": "Proceedings of NAACL-HLT",
+    "id": "devlin2019bert",
+    "citation-key": "devlin2019bert",
+    "issued": {
+      "date-parts": [
+        [
+          2019
+        ]
+      ]
+    },
+    "page": "4171-4186",
+    "title": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "paper-conference"
+  },
+  {
+    "author": [
+      {
+        "given": "Ian",
+        "family": "Goodfellow"
+      },
+      {
+        "given": "Yoshua",
+        "family": "Bengio"
+      },
+      {
+        "given": "Aaron",
+        "family": "Courville"
+      }
+    ],
+    "id": "goodfellow2016deep",
+    "citation-key": "goodfellow2016deep",
+    "issued": {
+      "date-parts": [
+        [
+          2016
+        ]
+      ]
+    },
+    "publisher": "MIT Press",
+    "title": "Deep Learning",
+    "type": "book"
+  }
+]

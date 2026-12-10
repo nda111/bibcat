@@ -1,0 +1,73 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>bibcat</title>
+  <style>
+    :root { color-scheme: light dark; --bg: light-dark(#f4f2ef, #18171a); --card: light-dark(#fff, #222125); --text: light-dark(#24211e, #ebe8e4); --muted: light-dark(#6b645d, #9a958f);
+      --border: light-dark(#e4e0da, #34323a); --hover: light-dark(#ece7e0, #2e2c32); --primary: light-dark(#17703a, #6cc98f); --action: light-dark(#26834b, #7dd09d); --on: light-dark(#fff, #18171a); }
+    body { margin: 0; width: 320px; background: var(--bg); color: var(--text); font: 13px/1.45 system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif; }
+    main { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+    header { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; color: var(--primary); }
+    header img { width: 24px; height: 24px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+    .card b { display: block; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+    .card small { color: var(--muted); }
+    button { font: inherit; border: 0; border-radius: 8px; padding: 8px 12px; cursor: pointer; transition: background-color .2s, opacity .2s; }
+    #add { background: var(--action); color: var(--on); font-weight: 600; }
+    #add:hover { background: var(--primary); }
+    #add:disabled { opacity: .5; cursor: default; }
+    .row { display: flex; align-items: center; gap: 8px; padding: 3px 0; cursor: pointer; }
+    .row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .row small { color: var(--muted); }
+    .row.head { font-weight: 600; border-bottom: 1px solid var(--border); padding-bottom: 6px; margin-bottom: 4px; }
+    .docs { max-height: 220px; overflow-y: auto; scrollbar-width: thin; }
+    input[type=checkbox] { accent-color: var(--primary); margin: 0; }
+    .into { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 12px; }
+    /* bibcat's own pull-down (as the app's Select): the button, and its list rising in under it */
+    .pick { position: relative; }
+    #into { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 8px 6px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--card); color: var(--text); font-weight: 500; font-size: 13px; text-align: left; transition: border-color .2s, background-color .2s, color .2s; }
+    #into:hover { border-color: color-mix(in srgb, var(--primary) 45%, var(--border)); }
+    #into[aria-expanded=true] { border-color: var(--primary); color: var(--primary); }
+    #into span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #into svg { flex: none; color: var(--muted); transition: rotate .2s; }
+    #into[aria-expanded=true] svg { rotate: 180deg; color: var(--primary); }
+    #into-list { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; right: 0; margin: 0; padding: 4px; list-style: none; max-height: 180px; overflow-y: auto; scrollbar-width: thin;
+      background: var(--card); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 18px rgb(0 0 0 / .14); opacity: 0; translate: 0 -4px; scale: .98; transform-origin: top; pointer-events: none; transition: opacity .16s, translate .16s, scale .16s; outline: none; }
+    #into-list.open { opacity: 1; translate: 0 0; scale: 1; pointer-events: auto; }
+    #into-list li { padding: 6px 8px; border-radius: 5px; color: var(--text); font-size: 13px; cursor: default; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background-color .12s; }
+    #into-list li[data-active] { background: var(--hover); }
+    #into-list li[aria-selected=true] { color: var(--primary); font-weight: 600; }
+    #status { margin: 0; min-height: 1.2em; color: var(--muted); font-size: 12px; transition: color .2s; }
+    #status[data-done=ok] { color: var(--primary); }
+    details { margin-top: 2px; }
+    details summary { color: var(--muted); cursor: pointer; font-size: 12px; }
+    details label { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; color: var(--muted); font-size: 12px; }
+    input { font: inherit; padding: 6px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--card); color: var(--text); outline: none; }
+    input:focus { border-color: var(--primary); }
+    #linked { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; color: var(--muted); font-size: 12px; }
+    #linked button { flex: none; padding: 3px 10px; background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--border); }
+    #linked button:hover { color: var(--text); background: var(--hover); }
+  </style>
+</head>
+<body>
+  <main>
+    <header><img src="/icon/32.png" alt="">bibcat</header>
+    <div class="card" id="found"><small data-t="looking"></small></div>
+    <div class="into"><span data-t="into" id="into-label"></span>
+      <div class="pick">
+        <button id="into" type="button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="into-label into"><span id="into-name"></span><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+        <ul id="into-list" role="listbox" aria-labelledby="into-label" tabindex="-1"></ul>
+      </div>
+    </div>
+    <button id="add" disabled data-t="addPage"></button>
+    <p id="status" role="status"></p>
+    <details>
+      <summary data-t="where"></summary>
+      <label><span data-t="address"></span><input id="address" type="url" spellcheck="false"></label>
+      <div id="linked"><span id="linked-n"></span><button id="manage" type="button" data-t="manage"></button></div>
+    </details>
+  </main>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>

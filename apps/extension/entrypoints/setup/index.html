@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bibcat</title>
+<link rel="icon" href="/icon/32.png">
+<style>
+/* (as pdfcat's setup.html, in bibcat's colours: the popup's) */
+:root {
+  color-scheme: light dark; --bg: light-dark(#f4f2ef, #18171a); --panel: light-dark(#fff, #222125); --text: light-dark(#24211e, #ebe8e4); --muted: light-dark(#6b645d, #9a958f);
+  --border: light-dark(#e4e0da, #34323a); --accent: light-dark(#17703a, #6cc98f); --action: light-dark(#26834b, #7dd09d); --on: light-dark(#fff, #18171a); --wrong: light-dark(#c0392b, #ff8a7a);
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: var(--bg); color: var(--text); font: 14px/1.6 system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif; word-break: keep-all; }
+main { width: min(520px, 100%); padding: 32px 36px; border: 1px solid var(--border); border-radius: 14px; background: var(--panel); box-shadow: 0 10px 30px light-dark(rgb(60 45 30 / .09), rgb(0 0 0 / .35)); animation: rise .36s cubic-bezier(.22, 1, .36, 1); }
+header { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
+header img { width: 32px; height: 32px; }
+h1 { margin: 0; font-size: 20px; line-height: 1.35; color: var(--accent); }
+p { margin: 0; color: var(--muted); }
+section { display: grid; grid-template-columns: 1fr auto; gap: 4px 20px; align-items: center; padding: 18px 0; border-top: 1px solid var(--border); }
+section:first-of-type { margin-top: 20px; }
+h2 { margin: 0; font-size: 14px; }
+section p { grid-column: 1; font-size: 13px; }
+button { height: 34px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--action); color: var(--on); font: inherit; font-weight: 600; cursor: pointer; display: grid; place-items: center; white-space: nowrap; transition: opacity .2s, scale .2s, background-color .2s, color .2s; }
+button:hover { background: var(--accent); } button:active { scale: .97; }
+button:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 40%, transparent); outline-offset: 2px; }
+[hidden] { display: none !important; }
+#linked form { grid-column: 1 / -1; display: flex; gap: 8px; margin-top: 10px; }
+#linked input { flex: 1; min-width: 0; height: 34px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--text); font: inherit; outline: none; }
+#linked input:focus-visible { border-color: var(--accent); outline: 3px solid color-mix(in srgb, var(--accent) 30%, transparent); outline-offset: 1px; }
+#linked button.quiet { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--border); }
+#linked button.quiet:hover { color: var(--text); background: color-mix(in srgb, var(--muted) 10%, transparent); }
+#linked button:disabled { opacity: .6; cursor: default; }
+#linked .wrong, #linked .note { grid-column: 1 / -1; font-size: 12.5px; margin-top: 6px; }
+#linked .wrong { color: var(--wrong); }
+#linked .box { grid-column: 1 / -1; position: relative; margin-top: 8px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+#linked ul { list-style: none; margin: 0; padding: 0; max-height: calc(5 * 44px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+#linked ul::-webkit-scrollbar { display: none; }
+#linked li { height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 12px; border-top: 1px solid var(--border); overflow: hidden; box-sizing: border-box; }
+#linked li:first-child { border-top-color: transparent; }
+#linked li[data-found] { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+#linked li .what { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; color: var(--muted); font-size: 13px; }
+#linked li .what b { color: var(--text); font-weight: 600; }
+#linked li .what[data-long=true] { mask-image: linear-gradient(to right, #000 calc(100% - 2.5em), transparent); }
+#linked li .tools { display: flex; gap: 6px; flex: none; }
+#linked li button { height: 28px; padding: 0 12px; font-size: 13px; }
+#linked .thumb { position: absolute; top: 0; right: 0; width: 12px; padding: 0 3px; display: flex; justify-content: flex-end; opacity: 0; pointer-events: none; transition: opacity .3s; touch-action: none; }
+#linked .thumb[data-shown] { opacity: 1; pointer-events: auto; transition-duration: .15s; }
+#linked .thumb > div { width: 4px; height: 100%; border-radius: 99px; background: color-mix(in srgb, var(--muted) 40%, transparent); transition: width .2s ease-out, background-color .2s ease-out; }
+#linked .thumb:hover > div, #linked .thumb[data-held] > div { width: 6px; background: color-mix(in srgb, var(--accent) 60%, transparent); }
+.foot { padding-top: 16px; border-top: 1px solid var(--border); font-size: 12.5px; }
+@keyframes rise { from { opacity: 0; transform: translateY(14px) scale(.985); } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <header><img src="/icon/48.png" alt=""><h1 data-say="settings"></h1></header>
+  <p data-say="setupText"></p>
+  <section id="linked"><h2 id="linked-title" data-say="setupLinked"></h2><p data-say="setupLinkedText"></p><form novalidate><input type="url" name="address" spellcheck="false" data-hint="setupLinkHint" aria-labelledby="linked-title"><button data-say="setupLink"></button><button type="button" id="find" class="quiet" data-say="setupFind"></button></form><p class="wrong" data-say="linkWrong" hidden></p><p class="note" data-say="setupFoundNone" hidden></p><div class="box" hidden><ul aria-labelledby="linked-title"></ul><div class="thumb" hidden><div></div></div></div></section>
+  <p class="foot" data-say="setupFoot"></p>
+</main>
+<script type="module" src="./main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+TY  - JOUR
+AU  - Vaswani, Ashish
+AU  - Shazeer, Noam
+AU  - Parmar, Niki
+AU  - Uszkoreit, Jakob
+AU  - Jones, Llion
+AU  - Gomez, Aidan N.
+AU  - Kaiser, Lukasz
+AU  - Polosukhin, Illia
+DA  - 2017///
+PY  - 2017
+ID  - vaswani2017attention
+T2  - Advances in Neural Information Processing Systems
+TI  - Attention Is All You Need
+VL  - 30
+ER  - 
+TY  - CONF
+AU  - Devlin, Jacob
+AU  - Chang, Ming-Wei
+AU  - Lee, Kenton
+AU  - Toutanova, Kristina
+C3  - Proceedings of NAACL-HLT
+DA  - 2019///
+C2  - 2019
+ID  - devlin2019bert
+SP  - 4171-4186
+TI  - BERT: Pre-training of Deep Bidirectional Transformers for Language Und
+erstanding
+ER  - 
+TY  - BOOK
+AU  - Goodfellow, Ian
+AU  - Bengio, Yoshua
+AU  - Courville, Aaron
+DA  - 2016///
+PY  - 2016
+ID  - goodfellow2016deep
+PB  - MIT Press
+TI  - Deep Learning
+ER  - 

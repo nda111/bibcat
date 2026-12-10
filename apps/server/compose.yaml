@@ -1,0 +1,13 @@
+# docker compose up -d: bibcat server, started again after a crash or a reboot, its data in a volume of its own.
+# The image from Docker Hub (amd64 and arm64); to build it from this folder instead: docker compose up -d --build
+services:
+  bibcat:
+    image: nda111/bibcat-server:latest
+    build: .
+    restart: unless-stopped
+    ports: ["127.0.0.1:8090:8090"]   # (this computer only: put HTTPS in front for others, see README.md)
+    volumes: [bibcat-data:/data]
+    # (the image lets this computer set it up and believes a proxy on it, through Docker's network: keep the port
+    # this computer's only, as above; settings by environment: see README.md, Settings)
+volumes:
+  bibcat-data:

@@ -1,0 +1,415 @@
+import type { MenuItem } from '@bibcat/ui/components/action-menu'
+import { Button } from '@bibcat/ui/components/button'
+import { ButtonMenu } from '@bibcat/ui/components/button-menu'
+import { ChangingText } from '@bibcat/ui/components/changing-text'
+import { ScrollArea } from '@bibcat/ui/components/scroll-area'
+import { SidePanel } from '@bibcat/ui/components/side-panel'
+import { Spinner } from '@bibcat/ui/components/spinner'
+import { Toaster } from '@bibcat/ui/components/toaster'
+import { Tooltips } from '@bibcat/ui/components/tooltips'
+import { isTyping } from '@bibcat/ui/lib/keys'
+import { transitions } from '@bibcat/ui/motion'
+import { cn } from 'cn'
+import { ArrowLeft, ListFilter, Menu, MoreHorizontal, Plus, Redo2, Search, Trash2, Undo2, X } from 'lucide-react'
+import { AnimatePresence, motion } from 'motion/react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
+import { useBack } from './back'
+import { COMMANDS, item, pressed } from './commands'
+import { useCompact } from './compact'
+import { attach, Details, DetailsWidth, openFile } from './Details'
+import { linkPdfcat, openInPdfcat, openPaperInPdfcat, paperAt, pdfcatExtension, type PdfcatExtension } from './pdfcat'
+import { AddDialog, CiteDialog, Confirm, copyCitation, ExportDialog, ImportDialog, importChosen, type Importing } from './dialogs'
+import type { Drop } from './drag'
+import { Drawer } from './Drawer'
+import { read } from './formats'
+import { takeHanded } from './handed'
+import { OfferedDialog } from './Offered'
+import { t, useLang } from './i18n'
+import { Logo } from './icons'
+import { FadeText } from './FadeText'
+import { ItemList, sorted, type Sort } from './ItemList'
+import { useKept } from './kept'
+import { addCollection, addItems, byRank, libraryStore, changeItems, erase, isReady, keepFile, load, rankOf, redo, renameCollection, restore, searchable, trash, undo, useLibrary, useSteps, type Collection, type Csl, type Item } from './library'
+import { referenceOfPdf } from './lookup'
+import { sectionKey, Sidebar, type Section } from './Sidebar'
+import { sendFile, startSync } from './sync'
+import { VerifyDialog } from './verify/VerifyDialog'
+import { CheckBar } from './verify/CheckBar'
+import { forget as forgetCheck, runStore, start as startCheck } from './verify/store'
+import { matcher, NO_QUERY, SearchDialog, TidyDialog, type Query } from './tools'
+
+/** Files dropped or chosen: PDFs each a reference of its own (found by the DOI in it, if there is one), added at once; lists of references
+ * read (bibcat's own file with its collections too), one added at once, several to be chosen from first (`importing`) */
+async function addFiles(files: File[], also: Partial<Item>): Promise<{ added: Item[]; importing: Importing | null }> {
+  const added: Item[] = [], lists: { name: string; read: ReturnType<typeof read> }[] = []
+  for (const file of files) {
+    if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
+      const a = await keepFile(file)
+      void sendFile(a.hash, file)
+      added.push(...addItems([await referenceOfPdf(file)], { ...also, files: [a] }))
+    } else {
+      const found = read(await file.text())
+      if (!found.items.length) toast.error(t('nothingRead', { name: file.name }))
+      else lists.push({ name: file.name, read: found })
+    }
+  }
+  // (several files: one list, their collections each its own)
+  const importing: Importing = {
+    name: lists.map((l) => l.name).join(', '),
+    collections: lists.flatMap((l, k) => l.read.collections.map((c) => ({ ...c, id: `${k} ${c.id}`, parent: c.parent && `${k} ${c.parent}` }))),
+    items: lists.flatMap((l, k) => l.read.items.map((i) => ({ ...i, collections: i.collections.map((c) => `${k} ${c}`) }))),
+  }
+  if (importing.items.length === 1 && !importing.collections.length) { added.push(...importChosen(importing, new Set([0]), also)); importing.items = [] }
+  if (added.length) toast.success(t('added', { n: String(added.length) }))
+  return { added, importing: importing.items.length ? importing : null }
+}
+/** What's added to a part of the library goes there */
+const alsoFor = (s: Section): Partial<Item> => s.kind === 'collection' ? { collections: [s.id] } : s.kind === 'tag' ? { tags: [s.tag] } : {}
+const SPRING = { type: 'spring', stiffness: 520, damping: 30, mass: 0.9 } as const
+
+/** A search that's a button until it's wanted: pressed (or Ctrl+F), it stretches into a field, a little past and back (tabcat's search,
+ * as it opens); left empty, the words fade at once and it glides back around the glass, not past it, then gives a little squish as it
+ * stops. (The glass is home no later than the words are gone.) `onOpen`: told when it opens and closes (a phone has only it then). */
+function SearchBox({ query, onQuery, field, onOpen }: { query: string; onQuery: (q: string) => void; field: React.RefObject<HTMLInputElement | null>; onOpen: (open: boolean) => void }) {
+  const [open, setOpen] = useState(false), wide = open || !!query, [settle, setSettle] = useState(false), box = useRef<HTMLLabelElement>(null)
+  useEffect(() => onOpen(wide), [wide])
+  return (
+    <label
+      ref={box} data-search={wide ? 'open' : 'closed'} data-settle={settle || undefined}
+      onClick={() => { setOpen(true); requestAnimationFrame(() => field.current?.focus()) }}
+      onTransitionEnd={(e) => { if (e.propertyName === 'width' && e.target === box.current && !wide) setSettle(true) }} onAnimationEnd={() => setSettle(false)}
+      className={cn('search-box bg-card ml-auto flex h-8 shrink-0 cursor-text items-center overflow-hidden rounded-full border', wide ? 'focus-within:border-primary/60 focus-within:ring-primary/20 focus-within:ring-3' : 'hover:bg-accent/60 cursor-pointer border-transparent bg-transparent')}
+      title={wide ? undefined : `${t('search')} (Ctrl+F)`}
+    >
+      <Search className="text-muted-foreground mx-[8px] size-4 shrink-0" />
+      <input
+        ref={field} type="search" value={query} onChange={(e) => onQuery(e.currentTarget.value)} placeholder={t('search')} aria-label={t('search')} tabIndex={wide ? 0 : -1}
+        onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onQuery(''); e.currentTarget.blur() } }}
+        className="search-words min-w-0 flex-1 bg-transparent text-sm outline-none"
+      />
+      <AnimatePresence>{query && <motion.button key="clear" type="button" aria-label={t('clear')} initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }} onClick={(e) => { e.preventDefault(); onQuery('') }} className="mr-2 shrink-0"><X className="text-muted-foreground size-3.5" /></motion.button>}</AnimatePresence>
+    </label>
+  )
+}
+
+/** What's shown at the head: a collection's name, which a click (or F2) has written anew there: the field fades in over the name, the words
+ * where they were, and the count beside slides along as they grow. Too long for the room (a phone's), the name fades out at its end. */
+function Heading({ title, count, collection, renaming, onRenaming }: { title: string; count: number; collection: Collection | null; renaming: boolean; onRenaming: (on: boolean) => void }) {
+  const [text, setText] = useState(title), editing = renaming && !!collection, since = useRef(0)
+  useEffect(() => { if (editing) setText(collection.name); else since.current = 0 }, [editing])
+  const done = (name: string | null) => { if (collection && name && name !== collection.name) renameCollection(collection.id, name); onRenaming(false) }
+  // (the same box either way: what's written in it, or the name; a field's edge comes and goes around it)
+  const box = 'col-start-1 row-start-1 min-w-0 rounded-md border px-1.5 py-0.5 text-sm font-semibold'
+  return (
+    <h1 className="flex min-w-0 shrink items-center gap-1.5 whitespace-nowrap">
+      <span className="-ml-1.5 inline-grid min-w-0 max-w-[min(40vw,28rem)]">
+        <span aria-hidden className={cn(box, 'invisible overflow-hidden whitespace-pre border-transparent')}>{editing ? text || ' ' : title}</span>
+        <AnimatePresence initial={false}>
+          {editing ? (
+            <motion.input
+              key="field" autoFocus value={text} onChange={(e) => setText(e.currentTarget.value)} aria-label={t('rename')} size={1}
+              initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={transitions.fast}
+              onFocus={(e) => { e.currentTarget.select(); if (!since.current) since.current = performance.now() }}
+              // (the focus taken from it just as it came, by something else on its way out (made inert as it goes), with nowhere else to go: back)
+              onBlur={(e) => { const field = e.currentTarget; if (since.current < 0) return; if (!e.relatedTarget && performance.now() - since.current < 400) return void requestAnimationFrame(() => { if (field.isConnected) { field.focus(); field.select() } }); done(text.trim()) }}
+              onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') { since.current = -1; e.currentTarget.blur(); done(text.trim()) } if (e.key === 'Escape') { since.current = -1; e.currentTarget.blur(); setText(collection!.name); onRenaming(false) } }}
+              className={cn(box, 'bg-card border-primary/60 ring-primary/20 w-full ring-3 outline-none')}
+            />
+          ) : (
+            <motion.button
+              key={`name ${title}`} type="button" data-heading disabled={!collection} title={collection ? `${t('rename')} (F2)` : undefined} onClick={() => onRenaming(true)}
+              initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={transitions.fast}
+              className={cn(box, 'border-transparent text-left transition-colors', collection && 'hover:bg-accent/70')}
+            ><FadeText>{title}</FadeText></motion.button>
+          )}
+        </AnimatePresence>
+      </span>
+      <motion.span layout="position" transition={{ layout: SPRING }} className="text-muted-foreground shrink-0 text-sm font-normal tabular-nums"><ChangingText keeps="digits" text={String(count)} /></motion.span>
+    </h1>
+  )
+}
+
+/** What was being looked at when bibcat was last open */
+function keptSection(): Section {
+  try {
+    const s = JSON.parse(localStorage.getItem('bibcat:section') ?? 'null') as Section | null
+    if (s && ['all', 'unfiled', 'trash', 'collection', 'tag'].includes(s.kind)) return s
+  } catch { /* none */ }
+  return { kind: 'all' }
+}
+
+export function App() {
+  useLang() // (all of it drawn anew in another language)
+  const library = useLibrary(), compact = useCompact(), steps = useSteps()
+  const [section, setSection] = useState<Section>(keptSection), [query, setQuery] = useState(''), [advanced, setAdvanced] = useState<Query | null>(null)
+  const [sort, setSort] = useKept<string>('order', 'num up')
+  const [picked, setPicked] = useState<Set<string>>(new Set()), [focus, setFocus] = useState<string | null>(null)
+  const [asking, setAsking] = useState<null | { what: 'add'; to: Section } | { what: 'cite'; ids: string[] } | { what: 'export'; ids: string[]; name: string } | { what: 'search' } | { what: 'tidy' } | { what: 'verify' } | { what: 'emptyTrash' }>(null)
+  const [importing, setImporting] = useState<(Importing & { also: Partial<Item> }) | null>(null)
+  const take = (files: File[], also: Partial<Item>) => void addFiles(files, also).then(({ added, importing }) => { if (added.length) show(added); if (importing) setImporting({ ...importing, also }) })
+  const [searching, setSearching] = useState(false)
+  // (what's being looked at, kept for the next time it's opened; a collection or tag that's gone since: all of them)
+  useEffect(() => { try { localStorage.setItem('bibcat:section', JSON.stringify(section)) } catch { /* not kept */ } }, [section])
+  useEffect(() => {
+    if (!isReady()) return
+    if ((section.kind === 'collection' && !library.collections.has(section.id)) || (section.kind === 'tag' && ![...library.items.values()].some((i) => !i.trashed && i.tags.includes(section.tag)))) setSection({ kind: 'all' })
+  }, [library])
+  const [drawer, setDrawer] = useState(false), [dropping, setDropping] = useState(false), [renaming, setRenaming] = useState(false), [detailsWidth, setDetailsWidth] = useState(380)
+  const picker = useRef<HTMLInputElement>(null), search = useRef<HTMLInputElement>(null), importTo = useRef<Section>(section), fresh = useRef<string | null>(null)
+  useEffect(() => {
+    let stop = () => {}
+    void load().then(() => { stop = takeHanded(() => {}); return startSync() })
+    return () => stop()
+  }, [])
+
+  const order: Sort = { by: sort.split(' ')[0] as Sort['by'], down: sort.endsWith('down') }
+  const all = [...library.items.values()], test = advanced ? matcher(advanced, library.collections) : null
+  const inSection = all.filter((i) => test ? test(i) : section.kind === 'trash' ? i.trashed : !i.trashed && (
+    section.kind === 'all' || (section.kind === 'unfiled' && !i.collections.length) || (section.kind === 'collection' && i.collections.includes(section.id)) || (section.kind === 'tag' && i.tags.includes(section.tag))))
+  // (each one's number: its place in the library's own order, among those shown here; the same whichever way they're sorted)
+  const numbers = useMemo(() => new Map([...inSection].sort((a, b) => rankOf(a) - rankOf(b)).map((i, k) => [i.id, k + 1])), [library, section, advanced])
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  const shown = useMemo(() => sorted(words.length ? inSection.filter((i) => { const s = searchable(i); return words.every((w) => s.includes(w)) }) : inSection, order, numbers), [library, section, query, sort, numbers, advanced])
+  // (in a collection, those in it: as folders, above its references)
+  const collection = section.kind === 'collection' && !advanced ? library.collections.get(section.id) ?? null : null
+  const folders = collection && !words.length ? [...library.collections.values()].filter((c) => c.parent === collection.id).sort(byRank).map((c) => ({ collection: c, count: all.filter((i) => !i.trashed && i.collections.includes(c.id)).length })) : []
+  const [pdfcatExt, setPdfcatExt] = useState<PdfcatExtension | null>(null)
+  useEffect(() => void pdfcatExtension().then(setPdfcatExt), [])
+  const one = focus && picked.size === 1 && picked.has(focus) ? library.items.get(focus) : undefined
+  const title = advanced ? t('advancedSearch') : section.kind === 'all' ? t('all') : section.kind === 'unfiled' ? t('unfiled') : section.kind === 'trash' ? t('trash') : section.kind === 'tag' ? `#${section.tag}` : collection?.name ?? ''
+  const show = (items: Item[]) => { if (items.length === 1) { setPicked(new Set([items[0]!.id])); setFocus(items[0]!.id) } else setPicked(new Set(items.map((i) => i.id))) }
+  // (where it's been: the mouse's Back and Forward buttons go between them)
+  const been = useRef<{ back: Section[]; forth: Section[] }>({ back: [], forth: [] })
+  const go = (to: Section, by?: 'back' | 'forth') => {
+    if (sectionKey(to) !== sectionKey(section)) {
+      if (by === 'back') been.current.forth.push(section)
+      else { been.current.back.push(section); if (by !== 'forth') been.current.forth = [] }
+      if (been.current.back.length > 100) been.current.back.shift()
+    }
+    setSection(to); setAdvanced(null); setPicked(new Set()); setFocus(null); setRenaming(false)
+  }
+  useEffect(() => {
+    const step = (e: MouseEvent) => {
+      if (e.button !== 3 && e.button !== 4) return
+      e.preventDefault() // (not the browser's own Back: this page would be left)
+      if (e.type !== 'mouseup') return
+      const from = e.button === 3 ? been.current.back : been.current.forth
+      let to = from.pop()
+      while (to && to.kind === 'collection' && !libraryStore.get().collections.has(to.id)) to = from.pop()
+      if (to) go(to, e.button === 3 ? 'back' : 'forth')
+    }
+    window.addEventListener('mousedown', step)
+    window.addEventListener('mouseup', step)
+    return () => { window.removeEventListener('mousedown', step); window.removeEventListener('mouseup', step) }
+  })
+  useEffect(() => { if (isReady() && section.kind === 'collection' && !library.collections.has(section.id)) go({ kind: 'all' }) }, [library])
+  // (one written by hand, left as it was made, with nothing in it: not kept)
+  useEffect(() => {
+    const was = fresh.current
+    if (!was || was === one?.id) return
+    fresh.current = null
+    const it = library.items.get(was)
+    if (it && !it.csl.title && !it.csl.author?.length && !it.files.length && !it.note) erase([was])
+  }, [one?.id])
+  const act = {
+    add: (to: Section) => { if (sectionKey(to) !== sectionKey(section)) go(to); setAsking({ what: 'add', to }) },
+    import: (to: Section) => { importTo.current = to; picker.current?.click() },
+    export: (items: Item[], name: string) => setAsking({ what: 'export', ids: items.map((i) => i.id), name }),
+    search: () => setAsking({ what: 'search' }),
+    tidy: () => setAsking({ what: 'tidy' }),
+    // (the same ones as are being checked: that's shown; others: checked instead)
+    verify: (items: Item[], name: string) => {
+      const ids = items.map((i) => i.id), now = runStore.get()
+      if (!(now?.running && now.ids.length === ids.length && now.ids.every((id, k) => id === ids[k]))) startCheck(ids, name)
+      setAsking({ what: 'verify' })
+    },
+    // (from the tools: those of what's open)
+    verifyAll: () => act.verify(inSection.filter((i) => !i.trashed), title),
+  }
+  const dropped = (ids: string[], on: Drop) => {
+    if (on.kind === 'trash') return trash(ids)
+    if (on.kind === 'unfiled') return changeItems(ids, () => ({ collections: [] }))
+    changeItems(ids, (i) => ({ collections: i.collections.includes(on.id) ? i.collections : [...i.collections, on.id] }))
+    toast.success(t('filedInto', { n: String(ids.length), name: library.collections.get(on.id)?.name ?? '' }))
+  }
+
+  // In pdfcat: its PDF, handed to pdfcat's page; with none, where it's published, by pdfcat's extension where it's there and can be asked
+  const pdfcatOf = (it: Item) => {
+    const pdf = it.files.find((f) => /\.pdf$/i.test(f.name)), url = paperAt(it.csl)
+    if (pdf) return () => openInPdfcat(pdf)
+    if (url && pdfcatExt?.talks && pdfcatExt.caps.includes('open')) return () => void openPaperInPdfcat(url)
+  }
+  // (pdfcat's extension there, but this address, one of one's own, not linked with it yet: offered where it would be used)
+  const pdfcatLinkable = (it: Item) => !pdfcatOf(it) && !!paperAt(it.csl) && pdfcatExt?.talks === false
+  const itemsOf = (ids: Iterable<string>) => [...ids].map((id) => library.items.get(id)).filter((i): i is Item => !!i)
+  const menu = (ids: Set<string>): MenuItem[][] => {
+    const items = itemsOf(ids), some = items.length > 0, file = items.length === 1 ? items[0]!.files[0] : undefined, inPdfcat = items.length === 1 ? pdfcatOf(items[0]!) : undefined
+    const everyone = [item('selectAll', shown.length ? () => setPicked(new Set(shown.map((i) => i.id))) : undefined)]
+    if (section.kind === 'trash' && !advanced) return [[item('restore', some ? () => restore(ids) : undefined)], everyone, [item('erase', some ? () => erase(ids) : undefined)]]
+    return [
+      [item('cite', some ? () => setAsking({ what: 'cite', ids: [...ids] }) : undefined), item('copyCitation', some ? () => void copyCitation(items) : undefined), item('open', file && (() => void openFile(file))), ...(inPdfcat ? [item('openPdfcat', inPdfcat)] : items.length === 1 && pdfcatLinkable(items[0]!) ? [item('linkPdfcat', linkPdfcat)] : [])], // (only where there's a PDF to open: else not there at all)
+      [item('export', some ? () => act.export(items, title) : undefined), item('verify', some ? () => act.verify(items, items.length === 1 ? String(items[0]!.csl.title ?? '') : title) : undefined, items.length === 1 ? t('verifyOne') : undefined), ...everyone],
+      collection ? [item('outOfCollection', some ? () => changeItems(ids, (i) => ({ collections: i.collections.filter((c) => c !== collection.id) })) : undefined)] : [],
+      [item('trash', some ? () => { trash(ids); setPicked(new Set()) } : undefined)],
+    ]
+  }
+  const folderMenu = (c: Collection): MenuItem[][] => [[{ label: t('open'), icon: ListFilter, run: () => go({ kind: 'collection', id: c.id }) }], [item('export', () => act.export(all.filter((i) => !i.trashed && i.collections.includes(c.id)), c.name), t('exportAll', { name: c.name }))]]
+
+  // Keys, as the menus say. (Escape: what's on top first: a dialog, then what's picked. A dialog or a menu open has its own keys.)
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (document.querySelector('[role=dialog][data-state=open], [role=menu], [data-drawer]')) return
+      // (a dialog still on its way out, which would take the focus back from what the key opens: the key, once it's gone)
+      if (document.querySelector('[data-slot=dialog-content][data-state=closed]') && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) {
+        e.preventDefault(); e.stopImmediatePropagation()
+        const again = { key: e.key, code: e.code, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, bubbles: true, cancelable: true }
+        const wait = (n: number) => requestAnimationFrame(() => (document.querySelector('[data-slot=dialog-content][data-state=closed]') && n < 60 ? wait(n + 1) : (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', again))))
+        return wait(0)
+      }
+      if (pressed(e, 'undo') || pressed(e, 'redo')) { if (isTyping(e.target)) return; e.preventDefault(); if (pressed(e, 'undo')) undo(); else redo(); return }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' || (e.ctrlKey || e.metaKey) && e.code === 'KeyF') { e.preventDefault(); search.current?.focus(); search.current?.select(); return }
+      if (isTyping(e.target)) return
+      const ids = [...picked], items = itemsOf(ids), trashView = section.kind === 'trash' && !advanced
+      const run = (fn: () => void) => { e.preventDefault(); fn() }
+      if (pressed(e, 'selectAll')) run(() => setPicked(new Set(shown.map((i) => i.id))))
+      else if (pressed(e, 'copyCitation') && items.length) run(() => void copyCitation(items))
+      else if (pressed(e, 'cite') && items.length) run(() => setAsking({ what: 'cite', ids }))
+      else if (pressed(e, 'add') && !trashView) run(() => setAsking({ what: 'add', to: section }))
+      else if (pressed(e, 'newCollection')) run(() => { const made = addCollection(t('collectionUntitled'), collection?.id ?? null); go({ kind: 'collection', id: made.id }); setRenaming(true) })
+      else if (pressed(e, 'import') && !trashView) run(() => act.import(section))
+      else if (pressed(e, 'export')) run(() => act.export(items.length ? items : inSection, title))
+      else if (pressed(e, 'verify') && items.length) run(() => act.verify(items, items.length === 1 ? String(items[0]!.csl.title ?? '') : title))
+      else if (pressed(e, 'rename') && collection) run(() => setRenaming(true))
+      else if (pressed(e, 'openPdfcat') && one && pdfcatOf(one)) run(pdfcatOf(one)!)
+      else if (pressed(e, 'open') && one?.files[0]) run(() => void openFile(one.files[0]!))
+      else if (pressed(e, 'restore') && trashView && items.length) run(() => restore(ids))
+      else if (pressed(e, 'outOfCollection') && collection && items.length) run(() => changeItems(ids, (i) => ({ collections: i.collections.filter((c) => c !== collection.id) })))
+      else if ((pressed(e, 'trash') || pressed(e, 'erase')) && items.length) run(() => { if (trashView) erase(ids); else trash(ids); setPicked(new Set()) })
+      else if (e.key === 'Escape' && (picked.size || advanced)) run(() => { if (picked.size) setPicked(new Set()); else setAdvanced(null) })
+    }
+    // (before a dialog's own: one open then, Escape is its)
+    window.addEventListener('keydown', key, { capture: true })
+    return () => window.removeEventListener('keydown', key, { capture: true })
+  })
+  // Files dropped anywhere: added (on a reference's details, attached there instead)
+  useEffect(() => {
+    const over = (e: DragEvent) => { if (e.dataTransfer?.types.includes('Files')) { e.preventDefault(); setDropping(true) } }
+    const leave = (e: DragEvent) => { if (!e.relatedTarget) setDropping(false) }
+    const drop = (e: DragEvent) => {
+      setDropping(false)
+      const files = [...(e.dataTransfer?.files ?? [])]
+      if (!files.length) return
+      e.preventDefault()
+      if ((e.target as Element).closest?.('[data-details]') && one) return void attach(one.id, files)
+      take(files, alsoFor(section))
+    }
+    window.addEventListener('dragover', over)
+    window.addEventListener('dragleave', leave)
+    window.addEventListener('drop', drop)
+    return () => { window.removeEventListener('dragover', over); window.removeEventListener('dragleave', leave); window.removeEventListener('drop', drop) }
+  })
+  // The system's Back (a phone): the details first, then the drawer
+  useBack(compact, compact && (!!one || drawer || searching), () => {
+    if (drawer) setDrawer(false)
+    else if (one) setPicked(new Set())
+    else if (searching) { setQuery(''); search.current?.blur() }
+  })
+
+  const empty = (
+    <motion.div key="empty" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={transitions.base} className="m-auto flex max-w-sm flex-col items-center gap-3 p-8 text-center">
+      {!isReady() ? <Spinner className="size-7" /> : query || advanced ? <p className="text-muted-foreground text-sm">{t('noMatch')}</p> : section.kind === 'trash' ? <p className="text-muted-foreground text-sm">{t('trashEmpty')}</p> : (
+        <>
+          <Logo className="text-primary size-14" />
+          <h1 className="text-lg font-semibold">{t(all.length ? 'emptyHere' : 'emptyTitle')}</h1>
+          <p className="text-muted-foreground text-sm whitespace-pre-line break-keep">{t('emptyText')}</p>
+          <Button className="mt-2" onClick={() => setAsking({ what: 'add', to: section })}><Plus /> {t('add')}</Button>
+        </>
+      )}
+    </motion.div>
+  )
+  const asked = asking && (asking.what === 'cite' || asking.what === 'export') ? itemsOf(asking.ids) : null
+  const inTrash = section.kind === 'trash' && !advanced
+  const sidebar = (picked?: () => void) => <Sidebar section={advanced ? { kind: 'all' } : section} onSection={go} onPicked={picked} act={act} />
+  const step = (what: 'undo' | 'redo') => (
+    <motion.span layout="position" transition={{ layout: SPRING }}>
+      <Button variant="ghost" size="icon-sm" aria-label={t(what)} title={`${t(what)} (${COMMANDS[what].shortcut})`} disabled={!steps[what]} onClick={() => (what === 'undo' ? undo() : redo())}>{what === 'undo' ? <Undo2 /> : <Redo2 />}</Button>
+    </motion.span>
+  )
+
+  return (
+    <div className="flex h-dvh overflow-hidden">
+      <DetailsWidth onWidth={setDetailsWidth} />
+      <input ref={picker} type="file" multiple hidden accept=".bib,.bibtex,.ris,.enw,.json,.pdf,application/pdf" onChange={(e) => { const files = [...(e.currentTarget.files ?? [])]; e.currentTarget.value = ''; if (files.length) { const to = importTo.current; importTo.current = section; take(files, alsoFor(to)) } }} />
+      {!compact && <aside className="w-60 shrink-0 border-r">{sidebar()}</aside>}
+      <main className="flex min-w-0 flex-1 flex-col">
+        <header data-searching={compact && searching ? '' : undefined} className="flex h-12 shrink-0 items-center gap-1.5 border-b px-3">
+          {compact && <Button variant="ghost" size="icon" aria-label={t('menu')} onClick={() => setDrawer(true)}><Menu /></Button>}
+          <Heading title={title} count={shown.length} collection={collection} renaming={renaming} onRenaming={setRenaming} />
+          {advanced && <Button variant="ghost" size="icon-xs" aria-label={t('clear')} title={t('clear')} onClick={() => setAdvanced(null)}><X /></Button>}
+          <SearchBox query={query} onQuery={setQuery} field={search} onOpen={setSearching} />
+          {step('undo')}{step('redo')}
+          {/* (Add, or in the trash, Empty trash: the one button, its size, colour and words going from one to the other; what's before it slides along) */}
+          <motion.button
+            type="button" layout data-main-action={inTrash ? 'empty' : 'add'} transition={{ layout: SPRING }} title={inTrash ? undefined : `${t('add')} (N)`}
+            disabled={inTrash && !inSection.length} onClick={() => inTrash ? setAsking({ what: 'emptyTrash' }) : setAsking({ what: 'add', to: section })}
+            className={cn('focus-visible:ring-ring/50 ml-1 flex h-8 shrink-0 items-center gap-1.5 overflow-hidden rounded-md px-3 text-sm font-medium whitespace-nowrap transition-[background-color,color,border-color,opacity] duration-300 outline-none focus-visible:ring-3 disabled:opacity-50',
+              inTrash ? 'text-destructive hover:bg-destructive/10 border-destructive/40 border bg-transparent' : 'bg-action text-primary-foreground hover:bg-action-hover border border-transparent shadow-xs')}
+          >
+            <AnimatePresence mode="popLayout" initial={false}>
+              <motion.span key={inTrash ? 'empty' : 'add'} initial={{ opacity: 0, filter: 'blur(2px)' }} animate={{ opacity: 1, filter: 'blur(0px)' }} exit={{ opacity: 0, filter: 'blur(2px)' }} transition={transitions.fast} className="flex items-center gap-1.5">
+                {inTrash ? <Trash2 className="size-4" /> : <Plus className="size-4" />}<span className="max-sm:sr-only">{t(inTrash ? 'emptyTrash' : 'add')}</span>
+              </motion.span>
+            </AnimatePresence>
+          </motion.button>
+          <motion.span layout="position" transition={{ layout: SPRING }}>
+            <ButtonMenu label={t('more')} items={[
+              item('import', inTrash ? undefined : () => act.import(section)),
+              item('export', inSection.length && !inTrash ? () => act.export(inSection, title) : undefined, t('exportAll', { name: title })),
+            ]}>
+              <Button variant="ghost" size="icon-sm" aria-label={t('more')} title={t('more')}><MoreHorizontal /></Button>
+            </ButtonMenu>
+          </motion.span>
+        </header>
+        {/* (another part of the library: those in both slide to their places, the others fade out and in) */}
+        <ItemList
+          items={shown} numbers={numbers} folders={folders} onFolder={(id) => go({ kind: 'collection', id })} picked={picked} compact={compact} empty={empty} menu={menu} folderMenu={folderMenu}
+          ordered={!inTrash} onDrop={dropped} onPick={(ids, f) => { setPicked(ids); setFocus(f ?? null) }} sort={order} onSort={(to) => setSort(`${to.by} ${to.down ? 'down' : 'up'}`)}
+        />
+        <CheckBar hidden={asking?.what === 'verify'} onOpen={() => setAsking({ what: 'verify' })} />
+      </main>
+      {!compact && (
+        <SidePanel id="details" side="right" title={t('details')} glide={{ duration: 0.2, ease: [0.35, 0.1, 0.15, 1] }} width={{ initial: detailsWidth, min: detailsWidth, max: Math.max(detailsWidth, 720) }} open={!!one} text={{ resize: t('resize') }} className="bg-muted">
+          {() => one ? <ScrollArea className="flex-1"><Details item={one} onCite={() => setAsking({ what: 'cite', ids: [one.id] })} onClose={() => setPicked(new Set())} /></ScrollArea> : null}
+        </SidePanel>
+      )}
+      <AnimatePresence>
+        {compact && one && (
+          <motion.div key="details" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 16 }} transition={transitions.fast} className="bg-muted fixed inset-0 z-40 flex flex-col">
+            <div className="flex h-12 shrink-0 items-center border-b px-2"><Button variant="ghost" size="icon" aria-label={t('back')} onClick={() => setPicked(new Set())}><ArrowLeft /></Button></div>
+            <ScrollArea className="flex-1"><Details item={one} onCite={() => setAsking({ what: 'cite', ids: [one.id] })} onClose={() => setPicked(new Set())} /></ScrollArea>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      {compact && (
+        <Drawer open={drawer} onOpen={compact ? () => setDrawer(true) : undefined} onClose={() => setDrawer(false)} tab="library" tabs={[{ value: 'library', label: t('library') }]} onTab={() => {}}>
+          {() => sidebar(() => setDrawer(false))}
+        </Drawer>
+      )}
+      <div aria-hidden className={cn('border-primary/60 bg-primary/5 pointer-events-none fixed inset-2 z-50 grid place-items-center rounded-xl border-2 border-dashed transition-opacity duration-200', dropping ? 'opacity-100' : 'opacity-0')}>
+        <p className="bg-card rounded-full px-4 py-2 text-sm font-medium shadow">{t('dropHere')}</p>
+      </div>
+      <AddDialog open={asking?.what === 'add'} onClose={() => setAsking(null)} onImport={() => act.import(asking?.what === 'add' ? asking.to : section)} onAdded={show} onByHand={(id) => { fresh.current = id }} also={alsoFor(asking?.what === 'add' ? asking.to : section)} />
+      <CiteDialog items={asking?.what === 'cite' ? asked : null} onClose={() => setAsking(null)} />
+      <ExportDialog items={asking?.what === 'export' ? asked : null} name={asking?.what === 'export' ? asking.name : title} onClose={() => setAsking(null)} />
+      <SearchDialog open={asking?.what === 'search'} query={advanced ?? NO_QUERY} onClose={() => setAsking(null)} onShow={(q) => { setAsking(null); setPicked(new Set()); setAdvanced(q) }} onExport={(items) => act.export(items, t('advancedSearch'))} />
+      <ImportDialog what={importing} onClose={() => setImporting(null)} onImport={(chosen) => { if (!importing) return; const added = importChosen(importing, chosen, importing.also); setImporting(null); show(added); toast.success(t('added', { n: String(added.length) })) }} />
+      <Confirm open={asking?.what === 'emptyTrash'} title={t('emptyTrashTitle', { n: String(inSection.length) })} text={t('emptyTrashText')} action={t('emptyTrash')} onYes={() => erase(inSection.map((i) => i.id))} onClose={() => setAsking(null)} />
+      <TidyDialog open={asking?.what === 'tidy'} onClose={() => setAsking(null)} />
+      <OfferedDialog />
+      <VerifyDialog open={asking?.what === 'verify'} onClose={() => { setAsking(null); forgetCheck() }} onShow={(id) => { if (!inSection.some((i) => i.id === id)) go({ kind: 'all' }); setPicked(new Set([id])); setFocus(id) }} />
+      <Toaster />
+      <Tooltips />
+    </div>
+  )
+}
