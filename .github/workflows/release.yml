@@ -33,7 +33,7 @@ env:
 jobs:
   extension:
     name: Extension
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04   # (Playwright's browser's system packages: not all of them in 26.04's yet)
     steps:
       - uses: actions/checkout@v4
         with:
