@@ -1,6 +1,0 @@
-# (only what the image needs: pyproject.toml, README.md, bibcat_server/)
-*
-!pyproject.toml
-!README.md
-!bibcat_server/
-bibcat_server/**/__pycache__

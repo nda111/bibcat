@@ -53,17 +53,6 @@ bin/bibcat-server --port 8090
 
 (On Windows: `Scripts\pip` and `Scripts\bibcat-server`.) From a checkout of the repository, `pip install ./apps/server`.
 
-**With Docker**: the image [`nda111/bibcat-server`](https://hub.docker.com/r/nda111/bibcat-server), for amd64 and
-arm64:
-
-```sh
-docker run -d --name bibcat --restart unless-stopped \
-  -p 127.0.0.1:8090:8090 -v bibcat-data:/data nda111/bibcat-server:latest
-```
-
-[DOCKER.md](DOCKER.md) has the rest: keeping the data (or the database alone) in a folder of your own, Compose, tags,
-settings, updating, backing up and restoring.
-
 ### First visit
 
 Open it in a browser **on the server's own computer** (<http://localhost:8090>): the first visit makes the first
@@ -136,8 +125,6 @@ and the browser's, with the server, in `tests/` (`python tests/run.py`).
 bibcat-server is one process with one database file, so it needs no workers or launcher of its own: what
 keeps it up is whatever starts services on your machine. Pick one:
 
-- **Docker** (any OS): `docker compose up -d` in this folder (see `compose.yaml`). It starts again after
-  a crash or a reboot.
 - **Linux, systemd**: a unit such as
 
   ```ini
@@ -206,7 +193,7 @@ page (bibcat's own page for it isn't made yet):
 
 - A server can be found only if it listens on the network (`--host 0.0.0.0`); one on 127.0.0.1 is for its own computer.
 - It says itself as `bibcat.local` on the network (mDNS), unless it listens on 127.0.0.1 only, or `BIBCAT_NO_MDNS` is
-  set. In Docker (bridge network) that doesn't reach the network.
+  set.
 - Each server answers `/api/hello` to any page: that it's bibcat, its computer's name and its version, nothing else;
   and `/api/explore/tailnet` lists the tailnet's bibcat servers (Tailscale on its computer says which computers there
   are; each is asked at its HTTPS address and at ports 8090 and 8080). To keep both to some networks, a campus's
@@ -243,16 +230,6 @@ To back it up by hand:
 To restore: stop the server, put the copy in place as `bibcat.db`, delete any `bibcat.db-wal` and `bibcat.db-shm`
 beside it, and start the server. A copy from an older version is brought up to date as it starts (see below).
 
-With Docker, the file must belong to the server's user (uid 10001), or it can't write to it. With the copy in the
-current folder as `bibcat-backup.db`, and the container stopped:
-
-```sh
-docker run --rm -v bibcat-data:/data -v "$PWD":/backup alpine sh -c \
-  'cp /backup/bibcat-backup.db /data/bibcat.db && rm -f /data/bibcat.db-wal /data/bibcat.db-shm && chown -R 10001:10001 /data'
-```
-
-then start the container again.
-
 To keep it elsewhere (another disk, a synced folder), move it on the admin page, from the server's own computer;
 the new place is kept in `config.toml` as `database`.
 
@@ -262,9 +239,6 @@ The admin page says when a newer server release is out.
 
 - **pip:** installed with pip and opened on the server's own computer, the admin page installs it and starts the
   server again in one click. Or by hand: `pip install --upgrade <the new release's .whl address>`, then start it again.
-- **Docker:** `docker compose pull && docker compose up -d` (or `docker pull nda111/bibcat-server:latest`, then
-  remove the container and run it again with the same volume). Built from a checkout: `git pull`, then
-  `docker compose up -d --build`. The data stays in its volume.
 - **A checkout** (`pip install -e`): `git pull` and start it again.
 
 The dashboard updates by itself once a day (turn that off on the admin page; then **Update now** there).
@@ -280,8 +254,7 @@ the `.bak` copy made before upgrading (changes since then are lost).
 - There's no storage limit per account: anyone with an account can keep as much as they like (each sync body is at
   most 32 MB, each PDF 512 MB).
 - Behind a reverse proxy, the proxy must send `X-Forwarded-For` and be in `--trusted-proxies` (see [HTTPS](#https)).
-  Addresses in that list are taken for proxies, so a visitor coming from one of them (with Docker: from the server's
-  own computer, through Docker's network) could give the server another address of their own choosing.
+  Addresses in that list are taken for proxies, so a visitor coming from one of them could give the server another address of their own choosing.
 - One server process with one database file: run one copy of it per data folder.
 - It began as [tabcat's server](https://github.com/nda111/tabcat/tree/main/server): some of tabcat's API is still there
   (shared workspaces and their mail), unused by bibcat for now.
@@ -337,6 +310,4 @@ What anyone keeps in bibcat (links, groups, notes) is never in the record.
 - **Start over:** stop the server and run `bibcat-server reset-server`. Every account, invitation and setting
   goes (the dashboard and `config.toml` stay); the next visit makes the first account again.
 
-With Docker, run these in the container: `docker compose exec bibcat bibcat-server reset-password USERNAME`;
-to start over, `docker compose stop`, then `docker compose run --rm bibcat bibcat-server reset-server`.
 Add `--data-dir` if the server was started with one.

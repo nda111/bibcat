@@ -2,14 +2,10 @@
 #
 #   extension-v0.2.0   the extension: its two zips (tools/release.py); a GitHub release, made the latest, with the zip to install by hand
 #                      (the store's zip is kept as this run's artifact, to upload to the Chrome Web Store when there's room there)
-#   server-v0.2.0      the server: its wheel on a GitHub release (not made the latest: that stays the extension's), and its image on
-#                      Docker Hub for linux/amd64 and linux/arm64, tagged with the version and latest
+#   server-v0.2.0      the server: its wheel on a GitHub release (not made the latest: that stays the extension's)
 #
 # Each release's notes are docs/releases/<tag>.md. Run by hand (Actions → Release → Run workflow), it builds and tests the code of the
 # branch or tag picked there, named as the tag given, and publishes nothing unless `publish` is ticked (and then only from that tag).
-#
-# Secrets (Settings → Secrets and variables → Actions): DOCKERHUB_USERNAME, DOCKERHUB_TOKEN (a Docker Hub personal access token, Read,
-# Write, Delete: Delete is what updating the repository's overview needs).
 name: Release
 
 on:
@@ -34,7 +30,6 @@ concurrency:
 env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
   PUBLISH: ${{ github.event_name == 'push' || github.event.inputs.publish == 'true' }}
-  IMAGE: ${{ vars.DOCKERHUB_IMAGE || 'nda111/bibcat-server' }}
 
 jobs:
   extension:
@@ -118,18 +113,6 @@ jobs:
           python apps/server/tests/test_api.py
       - name: Build the wheel
         run: python tools/release.py server --out out
-      - uses: docker/setup-qemu-action@v3     # (arm64, built on amd64)
-      - uses: docker/setup-buildx-action@v3
-      - name: Sign in to Docker Hub
-        if: env.PUBLISH == 'true'
-        uses: docker/login-action@v3
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - name: The image, for both platforms (pushed when publishing)
-        env:
-          BIBCAT_IMAGE: ${{ env.IMAGE }}
-        run: python tools/release.py docker $([ "$PUBLISH" = true ] && echo --push)
       - name: Release (not the latest)
         if: env.PUBLISH == 'true'
         env:
@@ -137,12 +120,3 @@ jobs:
         run: |
           gh release create "$TAG" out/bibcat_server-*.whl \
             --verify-tag --title "$TAG" --notes-file "docs/releases/$TAG.md" --latest=false
-      - name: Docker Hub's overview
-        if: env.PUBLISH == 'true'
-        uses: peter-evans/dockerhub-description@v4
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-          repository: ${{ env.IMAGE }}
-          readme-filepath: apps/server/DOCKERHUB.md
-          short-description: 'Your own bibcat server: your reference library and its PDFs in step across browsers, with accounts.'

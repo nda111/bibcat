@@ -10,14 +10,7 @@ bin/pip install https://github.com/nda111/bibcat/releases/download/server-v0.1.0
 bin/bibcat-server --port 8090
 ```
 
-Or with Docker (amd64 and arm64):
-
-```
-docker run -d --name bibcat --restart unless-stopped \
-  -p 127.0.0.1:8090:8090 -v bibcat-data:/data nda111/bibcat-server:latest
-```
-
-Then open <http://localhost:8090> on the same computer to make the first account (the admin), and sign in from each browser. HTTPS, Tailscale and running it as a service: see the [server guide](https://github.com/nda111/bibcat/tree/main/apps/server#readme).
+Then open <http://localhost:8090> on the same computer to make the first account (the admin), and sign in from each browser. HTTPS, Tailscale and keeping it running as a service: see the [server guide](https://github.com/nda111/bibcat/tree/main/apps/server#readme).
 
 ## What it does
 

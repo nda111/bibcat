@@ -42,7 +42,7 @@ or title it says it has, and filed under that reference.
 - **With the Chrome extension.** On a paper's page, a PDF, or pdfcat, press its button to add what's there, the PDF
   included, to the collection you choose. Install it by hand from the [latest release](https://github.com/nda111/bibcat/releases/latest)
   (see [below](#installing-the-extension-by-hand)).
-- **On your own server.** Run [bibcat server](apps/server/README.md) (pip or Docker), open its address in each
+- **On your own server.** Run [bibcat server](apps/server/README.md) (pip), open its address in each
   browser and sign in: the library, PDFs included, is kept there and in step between them.
 
 ### Installing the extension by hand

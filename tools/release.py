@@ -4,16 +4,13 @@
 #                                                                                           its ID fixed: mlphbmgdfddbjhepeemiecogbpngaohj)
 #                                                          extension-v<version>-store.zip   to the Chrome Web Store only (its ID the store's)
 #   server-v<version>      (apps/server/pyproject.toml)    bibcat_server-<version>-py3-none-any.whl
-#                                                          the Docker image nda111/bibcat-server:<version> and :latest, for linux/amd64
-#                                                          and linux/arm64 (`docker`; BIBCAT_IMAGE to name another; --push sends it to
-#                                                          Docker Hub, signed in with `docker login`)
 #
 # The extension's releases are GitHub's "latest" (the README links there); the server's are published with "Set as the latest release"
 # off. The server's update check finds its own by tag (apps/server/bibcat_server/updates.py). Each release's notes are
 # docs/releases/<tag>.md. Pushing the tag runs this on GitHub (.github/workflows/release.yml); by hand, it builds into releases/ (not
 # kept in git), from the files as they are.
 #
-# Usage: python tools/release.py [extension|server|docker] [--out DIR] [--push]   (the extension: npm and the packages installed: npm ci)
+# Usage: python tools/release.py [extension|server] [--out DIR]   (the extension: npm and the packages installed: npm ci)
 import argparse, json, os, pathlib, re, shutil, subprocess, sys, tempfile, tomllib, zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -76,32 +73,13 @@ def server(out: pathlib.Path) -> list:
     return made
 
 
-IMAGE = os.environ.get('BIBCAT_IMAGE', 'nda111/bibcat-server')
-PLATFORMS = 'linux/amd64,linux/arm64'
-
-
-def docker(out=None, push=False) -> list:
-    """The server's image for both platforms, tagged with its version and latest. Pushed (--push), or else built for both (to know they
-    build) and the one for this computer loaded here, to run."""
-    version, cli = server_version(), shutil.which('docker') or sys.exit('no Docker to build with')
-    tags = [f'{IMAGE}:{version}', f'{IMAGE}:latest']
-    base = [cli, 'buildx', 'build', '--build-arg', f'VERSION={version}', *sum((['-t', t] for t in tags), [])]
-    if push:
-        subprocess.run([*base, '--platform', PLATFORMS, '--push', 'apps/server'], cwd=ROOT, check=True)
-    else:
-        subprocess.run([*base, '--platform', PLATFORMS, 'apps/server'], cwd=ROOT, check=True)
-        subprocess.run([*base, '--load', 'apps/server'], cwd=ROOT, check=True)
-    return tags
-
-
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(description="Build a release's files.")
-    ap.add_argument('part', nargs='?', choices=['extension', 'server', 'docker'], help='one part only (default: the extension and the server)')
+    ap.add_argument('part', nargs='?', choices=['extension', 'server'], help='one part only (default: the extension and the server)')
     ap.add_argument('--out', default=str(ROOT / 'releases'))
-    ap.add_argument('--push', action='store_true', help='docker: push the image to its registry')
     a = ap.parse_args()
     out = pathlib.Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     for part in [a.part] if a.part else ['extension', 'server']:
-        for path in {'extension': extension, 'server': server, 'docker': lambda o: docker(o, a.push)}[part](out):
+        for path in {'extension': extension, 'server': server}[part](out):
             print(path)
