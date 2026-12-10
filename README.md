@@ -8,7 +8,7 @@ Add it in one click, check its references, and have your library everywhere you 
 </p>
 
 <p align="center">
-<a href="https://github.com/nda111/bibcat/releases/latest"><img src="https://img.shields.io/github/v/release/nda111/bibcat?filter=extension-v*&label=extension&logo=github&color=17703a" alt="Latest release of the extension"></a>
+<a href="https://github.com/nda111/bibcat/releases/latest"><img src="https://img.shields.io/github/v/release/nda111/bibcat?filter=extension-v*&label=release&logo=github&color=17703a" alt="Latest release of the extension"></a>
 <a href="https://bibcat.ghyeok.com/"><img src="https://img.shields.io/website?url=https%3A%2F%2Fbibcat.ghyeok.com%2F&label=bibcat.ghyeok.com&color=17703a" alt="The site"></a>
 <a href="LICENSE"><img src="https://img.shields.io/github/license/nda111/bibcat?color=17703a" alt="Licence: AGPL-3.0"></a>
 </p>
