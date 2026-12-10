@@ -6,7 +6,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { ScrollArea } from '@bibcat/ui/components/scroll-area'
 import { transitions } from '@bibcat/ui/motion'
 import { cn } from 'cn'
-import { ChevronRight, Cloud, CloudOff, CopyCheck, Folder, FolderPlus, Hash, Info, Inbox, Library, RefreshCw, SearchCheck, ShieldCheck, Trash2 } from 'lucide-react'
+import { ChevronRight, Cloud, CloudOff, CopyCheck, Folder, FolderPlus, Hash, Info, Inbox, Library, MonitorDown, RefreshCw, SearchCheck, ShieldCheck, Trash2 } from 'lucide-react'
+import { toast } from 'sonner'
+import { install, useInstallable } from './install'
 import { useKept } from './kept'
 import { FadeText } from './FadeText'
 import { AnimatePresence, motion } from 'motion/react'
@@ -32,7 +34,7 @@ export type SideActions = { add: (to: Section) => void; import: (to: Section) =>
 
 /** The library's parts down the side: all of it, those in no collection, the trash; the collections, one in another; the tags */
 export function Sidebar({ section, onSection, onPicked, act }: { section: Section; onSection: (to: Section) => void; /** one chosen (in a drawer: it closes) */ onPicked?: () => void; act: SideActions }) {
-  const library = useLibrary(), sync = useSync(), lang = useLang()
+  const library = useLibrary(), sync = useSync(), lang = useLang(), installable = useInstallable()
   const [renaming, setRenaming] = useState<string | null>(null), [open, setOpen] = useState<Set<string>>(new Set()), [about, setAbout] = useState(false)
   const [asking, setAsking] = useState<null | { what: 'tag'; tag: string } | { what: 'collection'; id: string } | { what: 'collections'; ids: string[] } | { what: 'trash' }>(null)
   const [renamingTag, setRenamingTag] = useState<string | null>(null)
@@ -240,6 +242,12 @@ export function Sidebar({ section, onSection, onPicked, act }: { section: Sectio
             {sync.status === 'offline' ? <CloudOff className="size-4" /> : sync.status === 'sending' ? <RefreshCw className="size-4 animate-spin" /> : <Cloud className="text-primary size-4" />}
             <span className="min-w-0 flex-1 truncate">{sync.me.name || sync.me.username}</span>
           </a>
+        )}
+        {/* (as pdfcat's: only while it can be, not once it's installed, nor in the app itself) */}
+        {installable && (
+          <Button variant="ghost" className="text-muted-foreground w-full justify-start gap-2.5 px-3!" title={t('installText')} onClick={() => void install().then((done) => { if (done) toast.success(t('installed'), { duration: 8_000 }) }).catch(console.error)}>
+            <MonitorDown /> {t('installAppShort')}
+          </Button>
         )}
         <ChoiceMenu fit label={t('language')} value={lang} options={[{ value: 'auto', label: t('languageAuto') }, ...LANGS]} onChange={setLang}>
           <Button variant="ghost" className="text-muted-foreground w-full justify-start gap-2.5 px-3!"><LanguageIcon /> {LANGS.find((l) => l.value === lang)?.label ?? t('language')}</Button>
