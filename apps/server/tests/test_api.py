@@ -687,6 +687,19 @@ check(F.outside(8090) == 'https://gh-desk.example.ts.net:10002' and F.outside(80
 TS.status = lambda port: {'installed': True, 'serving': False, 'url': 'https://gh-desk.example.ts.net'}
 check(F.outside(8090) == '', 'not served: not known (the port said instead)')
 TS.status = real[0]
+# (a server stopped as docker or systemd stops one, SIGTERM: taken out all the same, though uvicorn sends itself the signal again)
+if os.name != 'nt':
+    import signal, socket, subprocess, time as T
+    with socket.socket() as so:
+        so.bind(('127.0.0.1', 0)); free = so.getsockname()[1]
+    run = subprocess.Popen([sys.executable, '-m', 'bibcat_server', '--data-dir', tempfile.mkdtemp(), '--port', str(free), '--dashboard', WEB],
+                           env={**os.environ, 'BIBCAT_NO_UPDATES': '1', 'BIBCAT_NO_DIALOG': '1', 'BIBCAT_NO_MDNS': '1', 'BIBCAT_NO_TAILSCALE': '1'}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    mine = there / f'bibcat-{free}.json'
+    for _ in range(100):
+        if mine.exists(): break
+        T.sleep(0.1)
+    was = mine.exists(); run.send_signal(signal.SIGTERM); run.wait(15)
+    check(was and not mine.exists(), f'stopped with SIGTERM: written in, then out again ({was}, {mine.exists()})')
 check(C.load(tempfile.mkdtemp(), public_url='https://x.example/').public_url == 'https://x.example', 'public_url: given, its slash dropped')
 from bibcat_server import mdns
 check(mdns.lan_addresses('127.0.0.1') == [] and mdns.announce('0.0.0.0', 1) is None, 'mDNS: nothing said for a server on 127.0.0.1, nor in tests')

@@ -17,7 +17,7 @@ docker run -d --name bibcat --restart unless-stopped \
 
 Then open <http://localhost:8090> **on the same computer** to make the first account (the admin), and in each
 browser choose **Connect to a server…** from bibcat's toolbar menu. Put it behind HTTPS (Caddy, nginx, Tailscale)
-before other computers reach it: see the [server guide](https://github.com/nda111/bibcat/tree/main/server#readme).
+before other computers reach it: see the [server guide](https://github.com/nda111/bibcat/tree/main/apps/server#readme).
 
 With Compose: [`compose.yaml`](https://github.com/nda111/bibcat/blob/main/server/compose.yaml). To keep the data, or the
 database alone, in a folder of your own: [DOCKER.md](https://github.com/nda111/bibcat/blob/main/server/DOCKER.md).
@@ -39,7 +39,7 @@ Both for `linux/amd64` and `linux/arm64`.
 - **Publish the port on this computer only** (`-p 127.0.0.1:...`): this computer's browser and a proxy on it reach
   the server through Docker's network, which the image lets set it up and whose `X-Forwarded-For` it believes.
 - Port **8090**. Settings by environment: `BIBCAT_SETUP_FROM`, `BIBCAT_ADMIN_FROM`, `BIBCAT_TRUSTED_PROXIES`,
-  `BIBCAT_DASHBOARD` (see the [guide](https://github.com/nda111/bibcat/tree/main/server#settings)).
+  `BIBCAT_DASHBOARD` (see the [guide](https://github.com/nda111/bibcat/tree/main/apps/server#settings)).
 
 ## Update
 
@@ -64,6 +64,6 @@ docker run --rm -v bibcat-data:/data -v "$PWD":/backup alpine sh -c \
 ## Locked out
 
 `docker exec -it bibcat bibcat-server reset-password USERNAME`; more in the
-[guide](https://github.com/nda111/bibcat/tree/main/server#locked-out-or-starting-over).
+[guide](https://github.com/nda111/bibcat/tree/main/apps/server#locked-out-or-starting-over).
 
-Source and license (MIT): <https://github.com/nda111/bibcat>
+Source and licence (AGPL-3.0): <https://github.com/nda111/bibcat>

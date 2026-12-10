@@ -2,18 +2,23 @@
 #
 #   extension-v0.2.0   the extension: its two zips (tools/release.py); a GitHub release, made the latest, with the zip to install by hand
 #                      (the store's zip is kept as this run's artifact, to upload to the Chrome Web Store when there's room there)
+#   server-v0.2.0      the server: its wheel on a GitHub release (not made the latest: that stays the extension's), and its image on
+#                      Docker Hub for linux/amd64 and linux/arm64, tagged with the version and latest
 #
 # Each release's notes are docs/releases/<tag>.md. Run by hand (Actions → Release → Run workflow), it builds and tests the code of the
 # branch or tag picked there, named as the tag given, and publishes nothing unless `publish` is ticked (and then only from that tag).
+#
+# Secrets (Settings → Secrets and variables → Actions): DOCKERHUB_USERNAME, DOCKERHUB_TOKEN (a Docker Hub personal access token, Read,
+# Write, Delete: Delete is what updating the repository's overview needs).
 name: Release
 
 on:
   push:
-    tags: ['extension-v*']
+    tags: ['extension-v*', 'server-v*']
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag to build (extension-v0.2.0)'
+        description: 'Tag to build (extension-v0.2.0, server-v0.2.0)'
         required: true
       publish:
         description: 'Publish it (a release); else only build and test'
@@ -29,10 +34,12 @@ concurrency:
 env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
   PUBLISH: ${{ github.event_name == 'push' || github.event.inputs.publish == 'true' }}
+  IMAGE: ${{ vars.DOCKERHUB_IMAGE || 'nda111/bibcat-server' }}
 
 jobs:
   extension:
     name: Extension
+    if: startsWith(github.event.inputs.tag || github.ref_name, 'extension-v')
     runs-on: ubuntu-24.04   # (Playwright's browser's system packages: not all of them in 26.04's yet)
     steps:
       - uses: actions/checkout@v4
@@ -77,3 +84,65 @@ jobs:
         run: |
           gh release create "$TAG" "out/extension-v${{ steps.check.outputs.version }}.zip" \
             --verify-tag --title "$TAG" --notes-file "docs/releases/$TAG.md" --latest
+
+  server:
+    name: Server
+    if: startsWith(github.event.inputs.tag || github.ref_name, 'server-v')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}   # (the tag pushed; run by hand: the branch or tag picked to run it from)
+      - id: check
+        name: The tag, the version the code says, and its notes
+        run: |
+          have=$(python3 -c "import tomllib; print(tomllib.load(open('apps/server/pyproject.toml', 'rb'))['project']['version'])")
+          init=$(python3 -c "import re; print(re.search(r\"__version__ = '([^']+)'\", open('apps/server/bibcat_server/__init__.py').read())[1])")
+          [ "$init" = "$have" ] || { echo "::error::apps/server/bibcat_server/__init__.py says $init, pyproject.toml $have"; exit 1; }
+          want="${TAG#server-v}"
+          [ "$have" = "$want" ] || { echo "::error::$TAG, but the server is version $have"; exit 1; }
+          [ -s "docs/releases/$TAG.md" ] || { echo "::error::no notes: docs/releases/$TAG.md"; exit 1; }
+          echo "version=$want" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test (the server's API, with the app it serves)
+        run: |
+          npm ci
+          npm run build -w @bibcat/web
+          python -m pip install --disable-pip-version-check ./apps/server httpx
+          python apps/server/tests/test_api.py
+      - name: Build the wheel
+        run: python tools/release.py server --out out
+      - uses: docker/setup-qemu-action@v3     # (arm64, built on amd64)
+      - uses: docker/setup-buildx-action@v3
+      - name: Sign in to Docker Hub
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: The image, for both platforms (pushed when publishing)
+        env:
+          BIBCAT_IMAGE: ${{ env.IMAGE }}
+        run: python tools/release.py docker $([ "$PUBLISH" = true ] && echo --push)
+      - name: Release (not the latest)
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" out/bibcat_server-*.whl \
+            --verify-tag --title "$TAG" --notes-file "docs/releases/$TAG.md" --latest=false
+      - name: Docker Hub's overview
+        if: env.PUBLISH == 'true'
+        uses: peter-evans/dockerhub-description@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ env.IMAGE }}
+          readme-filepath: apps/server/DOCKERHUB.md
+          short-description: 'Your own bibcat server: your reference library and its PDFs in step across browsers, with accounts.'

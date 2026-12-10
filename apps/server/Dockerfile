@@ -1,4 +1,4 @@
-# bibcat server, as an image: docker build -t bibcat-server server
+# bibcat server, as an image: docker build -t bibcat-server apps/server
 #   docker run -d -p 127.0.0.1:8090:8090 -v bibcat-data:/data bibcat-server
 # Published for amd64 and arm64 (python tools/release.py docker --push). Everything it keeps (the database, the
 # dashboard's files, config.toml) is in /data, a volume of its own: a new image keeps it. It runs as an ordinary user
@@ -7,10 +7,10 @@ FROM python:3.12-slim
 
 ARG VERSION=dev
 LABEL org.opencontainers.image.title="bibcat server" \
-      org.opencontainers.image.description="Your own bibcat server: the bibcat dashboard with accounts, sync and shared workspaces" \
+      org.opencontainers.image.description="Your own bibcat server: your reference library and its PDFs in step across browsers, with accounts" \
       org.opencontainers.image.source="https://github.com/nda111/bibcat" \
-      org.opencontainers.image.documentation="https://github.com/nda111/bibcat/tree/main/server#readme" \
-      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.documentation="https://github.com/nda111/bibcat/tree/main/apps/server#readme" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.version="$VERSION"
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_ROOT_USER_ACTION=ignore

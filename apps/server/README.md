@@ -188,6 +188,7 @@ Set before it starts, on the command line, in the environment, or in `config.tom
 | Who may use the admin page | `--admin-from` | `BIBCAT_ADMIN_FROM` | anywhere (`0.0.0.0/0,::/0`) |
 | Who it says it's a bibcat server to (finding it: `/api/hello`, the tailnet's list) | `--hello-from` | `BIBCAT_HELLO_FROM` | anyone (`0.0.0.0/0,::/0`); empty: no one |
 | Proxies whose `X-Forwarded-For` is believed | `--trusted-proxies` | `BIBCAT_TRUSTED_PROXIES` | this computer only |
+| Where it's seen from outside (behind a proxy), told to the CSW Studio family's apps (below) | `--public-url` | `BIBCAT_PUBLIC_URL` | where Tailscale's serve has it, if it does; else not said |
 
 The lists take addresses or networks, comma-separated (`192.168.0.0/16,10.1.2.3`). Behind a proxy on another
 computer, add it to the trusted proxies, or every visitor looks like the proxy.
@@ -200,20 +201,24 @@ Everything else (accounts, sign-up and invitations, how long sign-ins last and h
 
 ## Finding it on the network
 
-[bibcat.ghyeok.com/explore](https://bibcat.ghyeok.com/explore) lists the bibcat servers your browser can reach, as it
-opens: it asks `bibcat.local`, this computer, and every address of the usual home and office networks (at ports 8090
-and 8080), then each server it found for the tailnet's others. The browser may first ask to let the page reach your
-local network (allow it). Nothing leaves your network: the page asks the addresses itself.
+The server says what it is to pages looking for bibcat servers on the network, as tabcat's does for tabcat's explore
+page (bibcat's own page for it isn't made yet):
 
-- A server shows up only if it listens on the network (`--host 0.0.0.0`); one on 127.0.0.1 is for its own computer.
+- A server can be found only if it listens on the network (`--host 0.0.0.0`); one on 127.0.0.1 is for its own computer.
 - It says itself as `bibcat.local` on the network (mDNS), unless it listens on 127.0.0.1 only, or `BIBCAT_NO_MDNS` is
-  set. In Docker (bridge network) that doesn't reach the network; the address scan still finds it.
+  set. In Docker (bridge network) that doesn't reach the network.
 - Each server answers `/api/hello` to any page: that it's bibcat, its computer's name and its version, nothing else;
   and `/api/explore/tailnet` lists the tailnet's bibcat servers (Tailscale on its computer says which computers there
   are; each is asked at its HTTPS address and at ports 8090 and 8080). To keep both to some networks, a campus's
   say, set `hello_from = "163.160.0.0/16, 163.180.0.0/16"`; asked from elsewhere, there's no such thing (404).
-- A network that isn't a usual home one (a campus's, say) is added on the page, and looked in from then on in that
-  browser (up to /22). An https page may not ask addresses beyond the local network over http itself.
+
+### The CSW Studio family's apps on this computer
+
+As it starts, the server writes itself into `~/.csw-studio/apps/bibcat-<port>.json` (its name, version, port, and where
+it's seen from outside: see `--public-url`), and takes itself out as it stops; tabcat's and pdfcat's servers do the same.
+Any of them says what's there at `/.well-known/csw-studio.json` (those running only, nothing of anyone's), so that an
+extension of the family linked with one server finds the others on the same computer (its settings, **Find**). It's
+open to whoever `hello_from` lets find the server.
 
 ## Back it up and restore
 

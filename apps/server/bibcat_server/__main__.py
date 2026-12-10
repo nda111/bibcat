@@ -95,6 +95,10 @@ def main(argv=None):
                   limit_concurrency=200, timeout_keep_alive=5)  # (so many connections at once; idle ones closed soon)
     # (written in among the CSW Studio family's apps on this computer, while it runs: see family.py)
     from . import family
+    # (stopped (docker stop, systemd, kill): uvicorn finishes, then sends itself the signal again, which would end the process before
+    # what's below runs; with this, that's an ordinary exit, and it's taken out of the list (and bibcat.local unsaid))
+    import signal
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     unregister = family.register(cfg.port, family.outside(cfg.port, cfg.public_url))
     try:
         serve(a, cfg, common)
