@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; script-src &#39;self&#39; &#39;wasm-unsafe-eval&#39;; style-src &#39;self&#39; &#39;unsafe-inline&#39;; img-src &#39;self&#39; blob: data:; font-src &#39;self&#39; data:; connect-src &#39;self&#39; https://api.crossref.org https://api.datacite.org https://api.semanticscholar.org; worker-src &#39;self&#39;; frame-src &#39;self&#39; blob:; object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;none&#39;">
+
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bibcat Privacy Statement</title>
+<meta name="description" content="What bibcat keeps, where it keeps it, and what leaves your browser.">
+<meta name="theme-color" content="#f4f2ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#18171a" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="./icons/logo.svg">
+<style>:root{--lightningcss-light:initial;--lightningcss-dark: ;color-scheme:light dark;--bg:var(--lightningcss-light,#f4f2ef)var(--lightningcss-dark,#18171a);--panel:var(--lightningcss-light,#fff)var(--lightningcss-dark,#222125);--panel-2:var(--lightningcss-light,#faf9f7)var(--lightningcss-dark,#1d1c20);--text:var(--lightningcss-light,#24211e)var(--lightningcss-dark,#ebe8e4);--muted:var(--lightningcss-light,#6b645d)var(--lightningcss-dark,#9a958f);--border:var(--lightningcss-light,#e4e0da)var(--lightningcss-dark,#34323a);--accent:var(--lightningcss-light,#17703a)var(--lightningcss-dark,#6cc98f);--accent-soft:var(--lightningcss-light,#e2f0e6)var(--lightningcss-dark,#1c3124);--hover:var(--lightningcss-light,#ece7e0)var(--lightningcss-dark,#2e2c32);--shadow:0 10px 30px var(--lightningcss-light,#3c2d1e17)var(--lightningcss-dark,#00000059)}@media (prefers-color-scheme:dark){:root{--lightningcss-light: ;--lightningcss-dark:initial}}*{box-sizing:border-box}body{background:var(--bg);height:100dvh;color:var(--text);word-break:keep-all;overflow-wrap:break-word;margin:0;font:14px/1.65 system-ui,-apple-system,Segoe UI,Apple SD Gothic Neo,Malgun Gothic,Noto Sans KR,sans-serif;overflow:hidden}.doc-clip{height:100%;position:relative;overflow:hidden}#scroller{overscroll-behavior:contain;scrollbar-width:none;outline:none;height:100%;overflow-y:auto}#thumb{opacity:0;touch-action:none;justify-content:flex-end;width:12px;padding:0 3px;transition:opacity .3s;display:flex;position:absolute;right:0}#thumb[hidden]{display:none}#thumb[data-shown=true]{opacity:1;transition-duration:.15s}#thumb div{background:color-mix(in srgb, var(--muted) 45%, transparent);border-radius:99px;width:4px;height:100%;transition:all .2s}#thumb:is(:hover,[data-held]) div{background:color-mix(in srgb, var(--accent) 60%, transparent);width:6px}.doc-wrap{max-width:720px;margin:0 auto;padding:40px 16px 72px}.doc-head{justify-content:space-between;align-items:center;gap:16px;margin-bottom:18px;animation:.3s ease-out fade-in;display:flex}.doc-brand{color:var(--text);align-items:center;gap:10px;font-size:18px;font-weight:600;text-decoration:none;display:flex}.logo{background:var(--accent);width:28px;height:28px;-webkit-mask:url(./icons/logo.svg) 50%/contain no-repeat;mask:url(./icons/logo.svg) 50%/contain no-repeat}.doc-head select{border:1px solid var(--border);background-color:var(--panel-2);min-width:180px;color:inherit;font:inherit;border-radius:7px;padding:6px 8px;font-size:13px;line-height:1.45}.doc-card{background:var(--panel);border:1px solid var(--border);box-shadow:var(--shadow);border-radius:14px;padding:30px 36px 26px;animation:.36s cubic-bezier(.22,1,.36,1) rise-in}.doc-card h1{margin:0 0 4px;font-size:22px;line-height:1.3}.doc-card h2{margin:26px 0 6px;font-size:15px}.doc-card p,.doc-card ul{margin:0 0 10px}.doc-card ul{padding-left:20px}.doc-card li{margin-bottom:4px}.doc-card li::marker{color:var(--muted)}.doc-card a{color:var(--accent);text-underline-offset:2px}.doc-card .doc-date{color:var(--muted);margin-bottom:20px;font-size:12.5px}.doc-summary{background:var(--accent-soft);border-radius:10px;margin:0 0 8px;padding:14px 16px}.doc-summary strong{color:var(--accent);margin-bottom:4px;font-size:12.5px;display:block}.doc-summary p{margin:0}.doc-card section{counter-reset:n}.doc-card h2:before{counter-increment:n;content:counter(n) ". ";color:var(--muted);font-weight:400}.doc-foot{text-align:center;color:var(--muted);margin-top:18px;font-size:12px;animation:.3s ease-out fade-in}.doc-foot a{color:inherit}html[lang=en] [lang=ko],html[lang=ko] [lang=en]{display:none}@supports (appearance:base-select){#lang{appearance:base-select}#lang::picker(select){appearance:base-select}#lang{background:var(--panel);cursor:default;border-radius:8px;outline:none;align-items:center;min-width:140px;height:32px;padding:0 12px;transition:background-color .2s,box-shadow .2s;display:flex}#lang:hover{background:var(--hover)}#lang:focus-visible{box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent)}#lang::picker-icon{content:"";background:var(--muted);width:14px;height:14px;margin-left:auto;transition:rotate .2s cubic-bezier(.22,1,.36,1);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") 50%/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") 50%/contain no-repeat}#lang:open::picker-icon{rotate:180deg}#lang::picker(select){border:1px solid var(--border);background:var(--panel);color:inherit;opacity:0;transform-origin:top;transition:opacity .15s, scale .15s, display .15s allow-discrete, overlay .15s allow-discrete;border-radius:8px;margin-top:6px;padding:4px;scale:.95;box-shadow:0 4px 14px #00000024}#lang:open::picker(select){opacity:1;transition-duration:.2s;transition-timing-function:cubic-bezier(.22,1,.36,1);scale:1}@starting-style{#lang:open::picker(select){opacity:0;scale:.95}}#lang option{border-radius:5px;outline:none;align-items:center;min-height:32px;padding:0 8px;font-size:14px;display:flex}#lang option:is(:hover,:focus-visible){background:var(--hover)}#lang option:checked{color:var(--accent);font-weight:500}#lang option::checkmark{content:"";background:currentColor;order:1;width:16px;height:16px;margin-left:auto;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") 50%/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") 50%/contain no-repeat}}.doc-card{view-transition-name:card}.doc-card section{view-transition-name:text}.doc-foot{view-transition-name:foot}::view-transition-group(*){animation-duration:.38s;animation-timing-function:cubic-bezier(.35,.1,.15,1)}::view-transition-old(card){object-fit:fill;width:100%;height:100%}::view-transition-new(card){object-fit:fill;width:100%;height:100%}::view-transition-group(text){overflow:clip}::view-transition-old(text){width:100%;height:auto;animation-duration:.3s}::view-transition-new(text){width:100%;height:auto;animation-duration:.3s}@keyframes fade-in{0%{opacity:0}}@keyframes rise-in{0%{opacity:0;transform:translateY(14px)scale(.985)}}@media (prefers-reduced-motion:reduce){*{animation:none!important}}@media (width<=560px){.doc-wrap{padding-top:20px}.doc-card{padding:22px 20px 18px}.doc-head select{min-width:0}}</style>
+  <script type="module" crossorigin src="./assets/privacy-AOZ6buvX.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/scroll-feel-Byg1TReP.js">
+</head>
+<body>
+<div class="doc-clip"><div id="scroller"><main class="doc-wrap">
+  <header class="doc-head">
+    <a class="doc-brand" href="./"><span class="logo" role="img" aria-label=""></span>bibcat</a>
+    <select id="lang" aria-label="Language"><option value="en">English</option><option value="ko">한국어</option></select>
+  </header>
+  <article class="doc-card">
+    <section lang="en">
+      <h1>Privacy Statement</h1>
+      <p class="doc-date">Last changed December 10, 2026</p>
+      <div class="doc-summary"><strong>In short</strong><p>Your library stays in your browser, or on a bibcat server you choose to use. Something is sent elsewhere only when you add a reference by its DOI or arXiv number, and then only that identifier.</p></div>
+      <h2>Your library</h2>
+      <p>The references, collections, tags, notes and PDFs you keep in bibcat are kept in this browser. They aren’t uploaded, and nobody else can see them.</p>
+      <h2>With a bibcat server</h2>
+      <p>Opened from a bibcat server and signed in, your library and its PDFs are also kept on that server, so that your other browsers have the same. Whoever runs the server can see what’s kept there: use one you trust, or run your own.</p>
+      <h2>Looking references up</h2>
+      <p>When you add a reference by its DOI or arXiv number, that identifier is sent to <a href="https://www.crossref.org/operations-and-sustainability/privacy/" target="_blank" rel="noopener">Crossref</a> and <a href="https://datacite.org/privacy-policy/" target="_blank" rel="noopener">DataCite</a>. As with any site you visit, they learn your IP address. Nothing else of your library is sent. A DOI found in a PDF you add is looked up the same way; a PDF without one is looked up by its title (at Crossref and Semantic Scholar). The PDF itself isn’t sent.</p>
+      <p>When you search, the words you typed are sent to Crossref and Semantic Scholar, to find works online too: in the library’s search, once you stop typing for a moment (or press Enter); where you add references, when you search there. Nothing else of your library is sent.</p>
+      <p>When you check references (“Check references”), the title, first author, DOI and arXiv number of each one checked are sent to Crossref, DataCite and <a href="https://www.semanticscholar.org/product/api/license" target="_blank" rel="noopener">Semantic Scholar</a>, only then and only of those you check. Resting the pointer on a reference in the list checks that one the same way.</p>
+      <h2>The browser extension</h2>
+      <p>The bibcat extension reads the page you're on only when you use its button or its menu, and hands what it finds there to your bibcat tab. On pdfcat's pages (pdfcat.ghyeok.com) it tells the page one thing, the bibcat address it adds to, so that pdfcat's “Add to bibcat” goes to the same place. It reads nothing else of those pages and sends nothing anywhere.</p>
+      <h2>What’s kept in this browser</h2>
+      <ul>
+        <li>Your library: references, collections, tags, notes, and the PDFs attached.</li>
+        <li>Your settings: the language, the citation style and export format you last used, the panels’ sizes.</li>
+        <li>bibcat itself, so that it works without a network.</li>
+      </ul>
+      <p>Clearing this site’s data in your browser deletes all of it. Export your library first (BibTeX, RIS or CSL-JSON) to keep a copy.</p>
+      <h2>Statistics and ads</h2>
+      <p>There are none.</p>
+      <h2>Your responsibility</h2>
+      <p>bibcat is provided as is, without any warranty. You use it at your own risk; keep copies of what matters to you.</p>
+      <h2>Questions</h2>
+      <p>Ask on <a href="https://github.com/nda111/bibcat/issues" target="_blank" rel="noopener">GitHub</a>.</p>
+    </section>
+    <section lang="ko">
+      <h1>개인정보 처리방침</h1>
+      <p class="doc-date">2026년 12월 10일 변경</p>
+      <div class="doc-summary"><strong>요약</strong><p>라이브러리는 이 브라우저나, 쓰기로 고른 bibcat 서버에만 있습니다. DOI나 arXiv 번호로 참고문헌을 추가할 때만 그 식별자를 외부로 보냅니다.</p></div>
+      <h2>라이브러리</h2>
+      <p>bibcat에 보관하는 참고문헌, 컬렉션, 태그, 메모, PDF는 이 브라우저에 보관합니다. 서버로 올리지 않으며 다른 사람이 볼 수 없습니다.</p>
+      <h2>bibcat 서버를 쓸 때</h2>
+      <p>bibcat 서버에서 열고 로그인하면, 다른 브라우저에서도 같은 라이브러리를 쓸 수 있도록 라이브러리와 PDF를 그 서버에도 보관합니다. 서버를 운영하는 사람은 거기 보관된 내용을 볼 수 있습니다. 믿을 수 있는 서버를 쓰거나 직접 운영하세요.</p>
+      <h2>참고문헌 정보 찾기</h2>
+      <p>DOI나 arXiv 번호로 참고문헌을 추가하면 그 식별자를 <a href="https://www.crossref.org/operations-and-sustainability/privacy/" target="_blank" rel="noopener">Crossref</a>와 <a href="https://datacite.org/privacy-policy/" target="_blank" rel="noopener">DataCite</a>에 보냅니다. 방문하는 다른 사이트와 마찬가지로 이 서비스들은 IP 주소를 알게 됩니다. 라이브러리의 다른 내용은 보내지 않습니다. 추가한 PDF에서 찾은 DOI도 같은 방식으로 찾고, DOI가 없는 PDF는 제목으로 찾습니다(Crossref, Semantic Scholar). PDF 자체는 보내지 않습니다.</p>
+      <p>검색하면 온라인에서도 찾기 위해 입력한 검색어를 Crossref와 Semantic Scholar에 보냅니다. 라이브러리 검색창에서는 입력을 잠깐 멈추거나 Enter를 누를 때, 참고문헌 추가 창에서는 찾기를 누를 때 보냅니다. 라이브러리의 다른 내용은 보내지 않습니다.</p>
+      <p>참고문헌 검증을 실행하면 검증하는 참고문헌마다 제목, 첫 저자, DOI, arXiv 번호를 Crossref, DataCite, <a href="https://www.semanticscholar.org/product/api/license" target="_blank" rel="noopener">Semantic Scholar</a>에 보냅니다. 검증을 실행할 때, 검증하는 참고문헌의 정보만 보냅니다. 목록에서 참고문헌에 마우스를 올려 두면 그 참고문헌도 같은 방식으로 검증합니다.</p>
+      <h2>브라우저 확장</h2>
+      <p>bibcat 확장은 버튼이나 메뉴를 쓸 때만 보고 있는 페이지를 읽고, 찾은 내용을 bibcat 탭에 넘깁니다. pdfcat 페이지(pdfcat.ghyeok.com)에는 확장이 쓰는 bibcat 주소 하나만 알려 줍니다. pdfcat의 “bibcat에 추가”가 같은 곳으로 가게 하기 위해서입니다. 그 페이지의 다른 내용은 읽지 않고, 어디에도 보내지 않습니다.</p>
+      <h2>이 브라우저에 보관하는 것</h2>
+      <ul>
+        <li>라이브러리: 참고문헌, 컬렉션, 태그, 메모, 첨부한 PDF.</li>
+        <li>언어, 마지막에 쓴 인용 스타일과 내보내기 형식, 패널 크기 같은 설정.</li>
+        <li>인터넷 없이도 쓸 수 있게 bibcat 자체.</li>
+      </ul>
+      <p>브라우저에서 이 사이트의 데이터를 지우면 모두 사라집니다. 사본이 필요하면 먼저 라이브러리를 내보내세요(BibTeX, RIS, CSL-JSON).</p>
+      <h2>통계와 광고</h2>
+      <p>없습니다.</p>
+      <h2>사용자의 책임</h2>
+      <p>bibcat은 어떤 보증도 없이 있는 그대로 제공됩니다. 사용에 따른 책임은 사용자에게 있습니다. 중요한 자료는 사본을 따로 보관하세요.</p>
+      <h2>문의</h2>
+      <p><a href="https://github.com/nda111/bibcat/issues" target="_blank" rel="noopener">GitHub</a>에 남겨 주세요.</p>
+    </section>
+  </article>
+  <footer class="doc-foot">© 2026 Yu Geunhyeok · <a href="./">bibcat</a> · <a href="https://github.com/nda111/bibcat" target="_blank" rel="noopener">GitHub</a></footer>
+</main></div><div id="thumb" hidden><div></div></div></div>
+</body>
+</html>

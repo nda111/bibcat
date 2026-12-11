@@ -1,0 +1,39 @@
+{
+  "name": "bibcat",
+  "short_name": "bibcat",
+  "description": "Keep your references and their PDFs, and cite them in any style.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#f4f2ef",
+  "categories": [
+    "education",
+    "productivity"
+  ],
+  "icons": [
+    {
+      "src": "icons/app-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/app-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/app-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "user_preferences": {
+    "color_scheme_dark": {
+      "background_color": "#18171a",
+      "theme_color": "#18171a"
+    }
+  }
+}
