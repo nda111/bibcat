@@ -4,6 +4,7 @@ import { ChangingText } from '@bibcat/ui/components/changing-text'
 import { ScrollArea } from '@bibcat/ui/components/scroll-area'
 import { dropLine } from '@bibcat/ui/lib/drop-line'
 import { press } from '@bibcat/ui/lib/press'
+import { Appear, SectionHead } from './online'
 import { transitions } from '@bibcat/ui/motion'
 import { cn } from 'cn'
 import { ArrowUp, Check, ChevronRight, Columns3, Folder, Link2, MoveHorizontal, Paperclip } from 'lucide-react'
@@ -68,12 +69,13 @@ type Props = {
   menu: (ids: Set<string>) => MenuItem[][]; folderMenu: (c: Collection) => MenuItem[][]; compact: boolean; empty: ReactNode
   /** they can be put in order by hand (the trash's can't) */ ordered: boolean
   /** dropped on a collection, a folder, "not in a collection" or the trash */ onDrop: (ids: string[], on: Drop) => void
+  /** searched for: those of one's own under a heading of their own, and below them what's found online */ online?: ReactNode
 }
 
 /** The references of what's shown, as a table: clicked to pick one (Shift, Ctrl: several; or dragged over, from their numbers or from
  * where there are none); dragged by the pointer to a collection or a folder, or, in the library's own order, to another place there;
  * a right click for what can be done. A click where there are none picks none. */
-export function ItemList({ items, numbers, folders, onFolder, picked, onPick, sort, onSort, menu, folderMenu, compact, empty, ordered, onDrop }: Props) {
+export function ItemList({ items, numbers, folders, onFolder, picked, onPick, sort, onSort, menu, folderMenu, compact, empty, ordered, onDrop, online }: Props) {
   const shownOnce = useRef(false)
   useEffect(() => { shownOnce.current = true }, [])
   const last = useRef<string | null>(null), anchor = useRef<string | null>(null), list = useRef<HTMLDivElement>(null), [cols, setCols] = useColumns()
@@ -350,13 +352,17 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, so
             if (id && !picked.has(id)) { last.current = anchor.current = id; onPick(new Set([id]), id) }
           }}
           // (pressed where there are none, below them too: dragged, a range; clicked, none picked)
-          onPointerDown={(e) => { if (e.button === 0 && !(e.target as Element).closest('[data-item], [data-folder], button, input, [data-scroll-thumb]')) sweep(e) }}
+          onPointerDown={(e) => { if (e.button === 0 && !(e.target as Element).closest('[data-item], [data-folder], [data-found-online], button, input, [data-scroll-thumb]')) sweep(e) }}
         >
           <AnimatePresence mode="wait" initial={false}>
-            {items.length || folders.length ? (
+            {items.length || folders.length || online ? (
               <motion.div key="list" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={transitions.fast} className="flex min-h-0 flex-1 flex-col">
                 <ScrollArea className="flex-1" label={t('references')}>
-                  <div ref={list} role="listbox" aria-multiselectable aria-label={t('references')} tabIndex={0} onKeyDown={key} className="relative flex min-h-full flex-col pt-1 pb-16 outline-none">
+                  <AnimatePresence initial={false}>
+                    {online && <Appear key="head"><SectionHead count={items.length}>{t('inLibrary')}</SectionHead></Appear>}
+                    {online && !items.length && <Appear key="none"><p className="text-muted-foreground px-4 py-1 text-sm">{t('noMatch')}</p></Appear>}
+                  </AnimatePresence>
+                  <div ref={list} role="listbox" aria-multiselectable aria-label={t('references')} tabIndex={0} onKeyDown={key} className={cn('relative flex flex-col pt-1 outline-none', online ? 'pb-2' : 'min-h-full pb-16')}>
                     <AnimatePresence initial={shownOnce.current}>
                       {folders.map(({ collection: c, count }) => (
                         <motion.div key={`f ${c.id}`} layout="position" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, transition: transitions.fast }} transition={transitions.base}>
@@ -394,6 +400,7 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, so
                     </AnimatePresence>
                     {band && <div aria-hidden data-band className="bg-primary/10 border-primary/40 pointer-events-none absolute inset-x-1 rounded-md border" style={band} />}
                   </div>
+                  <AnimatePresence initial={false}>{online && <Appear key="online" className="border-t px-1.5"><div className="pb-16">{online}</div></Appear>}</AnimatePresence>
                 </ScrollArea>
               </motion.div>
             ) : empty}

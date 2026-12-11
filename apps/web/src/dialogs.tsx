@@ -1,7 +1,7 @@
 import { Button } from '@bibcat/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@bibcat/ui/components/dialog'
 import { Spinner } from '@bibcat/ui/components/spinner'
-import { Copy, Download, FileUp, Folder, PenLine } from 'lucide-react'
+import { Copy, Download, FileUp, Folder, PenLine, Search } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Checkbox } from '@bibcat/ui/components/checkbox'
 import { ScrollArea } from '@bibcat/ui/components/scroll-area'
@@ -13,6 +13,8 @@ import { t } from './i18n'
 import { useKept } from './kept'
 import { addCollection, addItems, libraryStore, type Csl, type Item } from './library'
 import { identify, lookUp } from './lookup'
+import { Appear, MineSection, OnlineSection } from './online'
+import { AnimatePresence } from 'motion/react'
 
 /** Several of them, from what's typed or pasted: identifiers (one a line), or BibTeX, RIS or CSL-JSON as text */
 export async function fromText(text: string, signal?: AbortSignal): Promise<{ found: Csl[]; missed: string[] }> {
@@ -27,10 +29,16 @@ export async function fromText(text: string, signal?: AbortSignal): Promise<{ fo
   return { found, missed }
 }
 
-/** Adding references: by their DOIs or arXiv numbers, pasted as BibTeX or RIS, from a file, or written by hand */
-export function AddDialog({ open, onClose, onAdded, onImport, onByHand, also }: { open: boolean; onClose: () => void; onAdded: (items: Item[]) => void; onImport: () => void; /** one made to be written by hand (dropped if it's left empty) */ onByHand: (id: string) => void; also: Partial<Item> }) {
-  const [text, setText] = useState(''), [busy, setBusy] = useState(false)
-  useEffect(() => { if (open) setText('') }, [open])
+/** Words to look for (one line, neither an identifier nor a reference written out), rather than what identifies them */
+export const isWords = (text: string) => { const s = text.trim(); return s.length > 1 && !s.includes('\n') && !/^\s*[@[{]|^TY {2}- |^%0 /m.test(s) && !identify(s) }
+
+/** Adding references: by their DOIs or arXiv numbers, pasted as BibTeX or RIS, from a file, or written by hand; or by a title or some
+ * words, looked for online (and in the library, so one there already is seen) */
+export function AddDialog({ open, onClose, onAdded, onShow, onImport, onByHand, also }: { open: boolean; onClose: () => void; onAdded: (items: Item[]) => void; /** one of one's own, shown */ onShow: (id: string) => void; onImport: () => void; /** one made to be written by hand (dropped if it's left empty) */ onByHand: (id: string) => void; also: Partial<Item> }) {
+  const [text, setText] = useState(''), [busy, setBusy] = useState(false), [sought, setSought] = useState<string | null>(null)
+  useEffect(() => { if (open) { setText(''); setSought(null) } }, [open])
+  const words = isWords(text), looking = words && sought === text.trim()
+  const look = () => setSought(text.trim())
   async function add() {
     setBusy(true)
     try {
@@ -48,16 +56,33 @@ export function AddDialog({ open, onClose, onAdded, onImport, onByHand, also }: 
       <DialogContent data-add className="sm:max-w-lg">
         <DialogHeader><DialogTitle>{t('addTitle')}</DialogTitle><DialogDescription className="break-keep">{t('addText')}</DialogDescription></DialogHeader>
         <textarea
-          autoFocus value={text} onChange={(e) => setText(e.currentTarget.value)} rows={5} aria-label={t('addTitle')} placeholder={'10.1109/CVPR.2016.90\narXiv:2304.07193\n@article{…}'}
-          onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && text.trim()) void add() }}
+          autoFocus value={text} onChange={(e) => setText(e.currentTarget.value)} rows={5} aria-label={t('addTitle')} placeholder={`10.1109/CVPR.2016.90\narXiv:2304.07193\n@article{…}\n${t('addPlaceholderWords')}`}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && words && !e.shiftKey) { e.preventDefault(); look() } // (words: looked for, not a line more)
+            else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && text.trim()) void add()
+          }}
           className="bg-card focus-visible:border-primary/60 focus-visible:ring-primary/20 resize-y rounded-md border px-3 py-2 font-mono text-sm outline-none focus-visible:ring-3"
         />
+        <AnimatePresence initial={false}>
+          {sought && words && (
+            <Appear key="found" className="-mt-1">
+              <ScrollArea data-add-found className={cn('bg-card max-h-[min(50dvh,26rem)] rounded-md border transition-opacity duration-300', !looking && 'opacity-50')}>
+                <div className="flex flex-col gap-1 p-1 pb-2">
+                  <MineSection text={sought} onShow={(id) => { onClose(); onShow(id) }} />
+                  <OnlineSection text={sought} also={also} onShow={(id) => { onClose(); onShow(id) }} onAdded={onAdded} />
+                </div>
+              </ScrollArea>
+            </Appear>
+          )}
+        </AnimatePresence>
         <DialogFooter className="gap-2 sm:justify-between">
           <div className="flex gap-1">
             <Button variant="ghost" onClick={() => { onClose(); onImport() }}><FileUp /> {t('importFile')}</Button>
             <Button variant="ghost" onClick={() => { const made = addItems([{ type: 'article-journal' }], also); onByHand(made[0]!.id); onAdded(made); onClose() }}><PenLine /> {t('byHand')}</Button>
           </div>
-          <Button disabled={!text.trim() || busy} onClick={() => void add()}>{busy && <Spinner />}{t('add')}</Button>
+          {words
+            ? <Button disabled={looking} onClick={look}><Search /> {t('searchWords')}</Button>
+            : <Button disabled={!text.trim() || busy} onClick={() => void add()}>{busy && <Spinner />}{t('add')}</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

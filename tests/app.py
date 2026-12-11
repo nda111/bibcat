@@ -1,5 +1,6 @@
 """What the web app's tests share: the built page (apps/web/dist) in Chromium, served here, with what Crossref and DataCite answer
-recorded (tests/files: no network is needed, and nothing else may be asked for). Each test starts with a browser of its own."""
+(and Semantic Scholar, searched) recorded (tests/files: no network is needed, and nothing else may be asked for). Each test starts with
+a browser of its own."""
 import contextlib, functools, http.server, json, pathlib, re, sys, tempfile, threading
 from playwright.sync_api import expect, sync_playwright
 
@@ -14,11 +15,15 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
 
 def recorded(url):
     """What the registries said, as kept in tests/files (crossref-<doi>.json, datacite-<doi>.json; / as -); None: not found"""
+    # (searched for: what each said of "deep residual learning", whatever's asked)
+    if re.match(r'https://api\.crossref\.org/works\?query', url): return (FILES / 'crossref-search.json').read_text()
+    if re.match(r'https://api\.semanticscholar\.org/graph/v1/paper/search\?', url): return (FILES / 'semantic-search.json').read_text()
     m = re.match(r'https://api\.(crossref|datacite)\.org/(?:works/|dois/application/vnd\.citationstyles\.csl\+json/)([^?]+?)(?:/transform/.*)?$', url)
     if not m: return None
     from urllib.parse import unquote
-    f = FILES / f'{m[1]}-{unquote(m[2]).replace("/", "-")}.json'
-    return f.read_text() if f.exists() else None
+    name = f'{m[1]}-{unquote(m[2]).replace("/", "-")}.json'.lower()  # (DOIs: either case, as the registries take them)
+    f = next((f for f in FILES.iterdir() if f.name.lower() == name), None)
+    return f.read_text() if f else None
 
 
 class App:
@@ -67,6 +72,7 @@ def app(**device):
         # (the last added is tried first)
         ctx.route(re.compile(r'^https?://(?!localhost).*'), elsewhere)
         ctx.route(re.compile(r'https://api\.(crossref|datacite)\.org/.*'), answer)
+        ctx.route(re.compile(r'https://api\.semanticscholar\.org/graph/v1/paper/search\?.*'), answer)
         a = App(ctx, f'http://localhost:{srv.server_port}/')
         yield a
         ctx.close()

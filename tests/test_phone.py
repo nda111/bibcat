@@ -47,3 +47,16 @@ with app(viewport={'width': 360, 'height': 780}, device_scale_factor=3, is_mobil
     page.locator('[data-search]').click(); page.get_by_role('searchbox').fill('BERT'); expect(items).to_have_count(1)
     page.wait_for_timeout(400); assert page.get_by_role('button', name='추가', exact=True).bounding_box() is None or page.get_by_role('button', name='추가', exact=True).bounding_box()['width'] < 2; a.shot('phone-search')
     page.go_back(); expect(items).to_have_count(3); expect(page.locator('[data-search=closed]')).to_have_count(1)
+
+    # into a collection, and one in it: the system's Back goes back the way it came, a section at a time, to all references; only from there is bibcat left
+    head = page.locator('[data-heading]:not([inert])')
+    page.keyboard.press('Shift+N'); page.get_by_role('textbox', name='이름 바꾸기').fill('장'); page.keyboard.press('Enter')
+    page.keyboard.press('Shift+N'); page.get_by_role('textbox', name='이름 바꾸기').fill('절'); page.keyboard.press('Enter')
+    expect(head).to_have_text('절'); page.wait_for_timeout(400)
+    page.go_back(); expect(head).to_have_text('장')
+    page.wait_for_timeout(400); page.go_back(); expect(head).to_have_text('모든 참고문헌'); expect(items).to_have_count(3); assert page.url.endswith('/'), page.url
+    # opened again where it was left (the collection), with nowhere before it: Back is all references, not leaving
+    page.get_by_role('button', name='메뉴', exact=True).click(); page.locator('[data-drawer] [data-section=collection]', has_text='장').first.click(); expect(head).to_have_text('장')
+    page.reload(); expect(head).to_have_text('장'); page.locator('[data-list-area]').click(position={'x': 150, 'y': 600}); page.wait_for_timeout(400)
+    page.go_back(); expect(head).to_have_text('모든 참고문헌'); assert page.url.endswith('/'), page.url
+    page.wait_for_timeout(400); page.go_back(); page.wait_for_timeout(400); assert not page.url.startswith('http://localhost'), page.url

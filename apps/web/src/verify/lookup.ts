@@ -127,3 +127,28 @@ export const bySearch: Record<SourceId, (sought: Sought, signal: AbortSignal) =>
     return [...best, ...((await ask<{ data: Paper[] }>('semantic', `/graph/v1/paper/search?query=${encodeURIComponent(`${words} ${sought.name}`)}&limit=5&${fields}`, signal))?.data ?? []).map(fromSemantic)]
   },
 }
+
+/** Works that match what's typed (a title, some words, a name), at one of those that can be searched so; only the words are sent */
+export async function searchAt(source: 'crossref' | 'semantic', text: string, signal: AbortSignal): Promise<Found[]> {
+  const q = encodeURIComponent(text.trim())
+  const found = source === 'crossref'
+    ? ((await ask<{ message: { items: Work[] } }>('crossref', `/works?query.bibliographic=${q}&rows=10&select=${SELECT}&filter=${WORKS}`, signal))?.message.items ?? []).map(fromCrossref)
+    : ((await ask<{ data: Paper[] }>('semantic', `/graph/v1/paper/search?query=${q}&limit=10&fields=title,year,venue,externalIds,authors,publicationTypes,publicationVenue,journal`, signal))?.data ?? []).map(fromSemantic)
+  return found.filter((f) => !PART.test(f.title))
+}
+// (works, not their parts: Crossref has each table and figure of some papers as one of its own, a "component", and their reviews)
+const WORKS = ['journal-article', 'proceedings-article', 'posted-content', 'book', 'book-chapter', 'monograph', 'edited-book', 'reference-book', 'dissertation', 'report'].map((t) => `type:${t}`).join(',')
+const PART = /^\s*(?:table|figure|fig\.?|supplementary(?: material)?|appendix|data from|additional file)\s*[\dA-Z.]{0,5}\s*[:.]/i
+/** Two lists of found ones as one: each in turn, the same work (its DOI, or its title) once */
+export function together(a: Found[], b: Found[]) {
+  const seen = new Set<string>(), out: Found[] = []
+  for (let k = 0; k < Math.max(a.length, b.length); k++) {
+    for (const f of [a[k], b[k]]) {
+      if (!f?.title) continue
+      const keys = [f.doi.toLowerCase(), f.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')].filter(Boolean)
+      if (keys.some((x) => seen.has(x))) continue
+      keys.forEach((x) => seen.add(x)); out.push(f)
+    }
+  }
+  return out
+}

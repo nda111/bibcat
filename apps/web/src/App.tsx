@@ -15,6 +15,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useBack } from './back'
+import { OnlineSection } from './online'
 import { COMMANDS, item, pressed } from './commands'
 import { useCompact } from './compact'
 import { attach, Details, DetailsWidth, openFile } from './Details'
@@ -71,7 +72,7 @@ const SPRING = { type: 'spring', stiffness: 520, damping: 30, mass: 0.9 } as con
 /** A search that's a button until it's wanted: pressed (or Ctrl+F), it stretches into a field, a little past and back (tabcat's search,
  * as it opens); left empty, the words fade at once and it glides back around the glass, not past it, then gives a little squish as it
  * stops. (The glass is home no later than the words are gone.) `onOpen`: told when it opens and closes (a phone has only it then). */
-function SearchBox({ query, onQuery, field, onOpen }: { query: string; onQuery: (q: string) => void; field: React.RefObject<HTMLInputElement | null>; onOpen: (open: boolean) => void }) {
+function SearchBox({ query, onQuery, field, onOpen, onEnter }: { query: string; onQuery: (q: string) => void; field: React.RefObject<HTMLInputElement | null>; onOpen: (open: boolean) => void; /** Enter: looked for online too */ onEnter: () => void }) {
   const [open, setOpen] = useState(false), wide = open || !!query, [settle, setSettle] = useState(false), box = useRef<HTMLLabelElement>(null)
   useEffect(() => onOpen(wide), [wide])
   return (
@@ -85,7 +86,7 @@ function SearchBox({ query, onQuery, field, onOpen }: { query: string; onQuery: 
       <Search className="text-muted-foreground mx-[8px] size-4 shrink-0" />
       <input
         ref={field} type="search" value={query} onChange={(e) => onQuery(e.currentTarget.value)} placeholder={t('search')} aria-label={t('search')} tabIndex={wide ? 0 : -1}
-        onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onQuery(''); e.currentTarget.blur() } }}
+        onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onQuery(''); e.currentTarget.blur() } else if (e.key === 'Enter' && query.trim()) { e.preventDefault(); onEnter() } }}
         className="search-words min-w-0 flex-1 bg-transparent text-sm outline-none"
       />
       <AnimatePresence>{query && <motion.button key="clear" type="button" aria-label={t('clear')} initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }} onClick={(e) => { e.preventDefault(); onQuery('') }} className="mr-2 shrink-0"><X className="text-muted-foreground size-3.5" /></motion.button>}</AnimatePresence>
@@ -143,6 +144,14 @@ export function App() {
   useLang() // (all of it drawn anew in another language)
   const library = useLibrary(), compact = useCompact(), steps = useSteps()
   const [section, setSection] = useState<Section>(keptSection), [query, setQuery] = useState(''), [advanced, setAdvanced] = useState<Query | null>(null)
+  // (what's been looked for online, of what's searched: once the typing stops a moment (or Enter), not each word as it's typed)
+  const [online, setOnline] = useState<string | null>(null)
+  useEffect(() => {
+    const q = query.trim()
+    if (q.length < 2) return
+    const later = setTimeout(() => setOnline(q), 600)
+    return () => clearTimeout(later)
+  }, [query])
   const [sort, setSort] = useKept<string>('order', 'num up')
   const [picked, setPicked] = useState<Set<string>>(new Set()), [focus, setFocus] = useState<string | null>(null)
   const [asking, setAsking] = useState<null | { what: 'add'; to: Section } | { what: 'cite'; ids: string[] } | { what: 'export'; ids: string[]; name: string } | { what: 'search' } | { what: 'tidy' } | { what: 'verify' } | { what: 'emptyTrash' }>(null)
@@ -178,6 +187,8 @@ export function App() {
   useEffect(() => void pdfcatExtension().then(setPdfcatExt), [])
   const one = focus && picked.size === 1 && picked.has(focus) ? library.items.get(focus) : undefined
   const title = advanced ? t('advancedSearch') : section.kind === 'all' ? t('all') : section.kind === 'unfiled' ? t('unfiled') : section.kind === 'trash' ? t('trash') : section.kind === 'tag' ? `#${section.tag}` : collection?.name ?? ''
+  /** one of one's own, shown: where it is, if it isn't in what's shown */
+  const showMine = (id: string) => { if (!shown.some((i) => i.id === id)) { go({ kind: 'all' }); setQuery('') } setPicked(new Set([id])); setFocus(id) }
   const show = (items: Item[]) => { if (items.length === 1) { setPicked(new Set([items[0]!.id])); setFocus(items[0]!.id) } else setPicked(new Set(items.map((i) => i.id))) }
   // (where it's been: the mouse's Back and Forward buttons go between them)
   const been = useRef<{ back: Section[]; forth: Section[] }>({ back: [], forth: [] })
@@ -189,15 +200,21 @@ export function App() {
     }
     setSection(to); setAdvanced(null); setPicked(new Set()); setFocus(null); setRenaming(false)
   }
+  const there = (s: Section) => s.kind !== 'collection' || libraryStore.get().collections.has(s.id)
+  /** To where it was before (or, forth, after); false: nowhere */
+  const stepTo = (by: 'back' | 'forth') => {
+    const from = been.current[by]
+    let to = from.pop()
+    while (to && !there(to)) to = from.pop()
+    if (to) go(to, by)
+    return !!to
+  }
   useEffect(() => {
     const step = (e: MouseEvent) => {
       if (e.button !== 3 && e.button !== 4) return
       e.preventDefault() // (not the browser's own Back: this page would be left)
       if (e.type !== 'mouseup') return
-      const from = e.button === 3 ? been.current.back : been.current.forth
-      let to = from.pop()
-      while (to && to.kind === 'collection' && !libraryStore.get().collections.has(to.id)) to = from.pop()
-      if (to) go(to, e.button === 3 ? 'back' : 'forth')
+      stepTo(e.button === 3 ? 'back' : 'forth')
     }
     window.addEventListener('mousedown', step)
     window.addEventListener('mouseup', step)
@@ -309,11 +326,14 @@ export function App() {
     window.addEventListener('drop', drop)
     return () => { window.removeEventListener('dragover', over); window.removeEventListener('dragleave', leave); window.removeEventListener('drop', drop) }
   })
-  // The system's Back (a phone): the details first, then the drawer
-  useBack(compact, compact && (!!one || drawer || searching), () => {
+  // The system's Back (a phone): the drawer, the details, the search (a detailed one's results) first; then where it was before (a collection in one, from it), as
+  // the mouse's Back goes, and with nowhere before, all references. Its end is all references: only from there is bibcat left
+  useBack(compact, compact && (!!one || drawer || searching || !!advanced || section.kind !== 'all'), () => {
     if (drawer) setDrawer(false)
     else if (one) setPicked(new Set())
     else if (searching) { setQuery(''); search.current?.blur() }
+    else if (advanced) setAdvanced(null)
+    else if (!stepTo('back')) go({ kind: 'all' })
   })
 
   const empty = (
@@ -347,7 +367,7 @@ export function App() {
           {compact && <Button variant="ghost" size="icon" aria-label={t('menu')} onClick={() => setDrawer(true)}><Menu /></Button>}
           <Heading title={title} count={shown.length} collection={collection} renaming={renaming} onRenaming={setRenaming} />
           {advanced && <Button variant="ghost" size="icon-xs" aria-label={t('clear')} title={t('clear')} onClick={() => setAdvanced(null)}><X /></Button>}
-          <SearchBox query={query} onQuery={setQuery} field={search} onOpen={setSearching} />
+          <SearchBox query={query} onQuery={setQuery} field={search} onOpen={setSearching} onEnter={() => setOnline(query.trim())} />
           {step('undo')}{step('redo')}
           {/* (Add, or in the trash, Empty trash: the one button, its size, colour and words going from one to the other; what's before it slides along) */}
           <motion.button
@@ -374,6 +394,7 @@ export function App() {
         {/* (another part of the library: those in both slide to their places, the others fade out and in) */}
         <ItemList
           items={shown} numbers={numbers} folders={folders} onFolder={(id) => go({ kind: 'collection', id })} picked={picked} compact={compact} empty={empty} menu={menu} folderMenu={folderMenu}
+          online={query.trim().length > 1 && !advanced && !inTrash ? <OnlineSection text={online === query.trim() ? online : null} also={alsoFor(section)} onShow={showMine} onAdded={show} /> : undefined}
           ordered={!inTrash} onDrop={dropped} onPick={(ids, f) => { setPicked(ids); setFocus(f ?? null) }} sort={order} onSort={(to) => setSort(`${to.by} ${to.down ? 'down' : 'up'}`)}
         />
         <CheckBar hidden={asking?.what === 'verify'} onOpen={() => setAsking({ what: 'verify' })} />
@@ -399,7 +420,7 @@ export function App() {
       <div aria-hidden className={cn('border-primary/60 bg-primary/5 pointer-events-none fixed inset-2 z-50 grid place-items-center rounded-xl border-2 border-dashed transition-opacity duration-200', dropping ? 'opacity-100' : 'opacity-0')}>
         <p className="bg-card rounded-full px-4 py-2 text-sm font-medium shadow">{t('dropHere')}</p>
       </div>
-      <AddDialog open={asking?.what === 'add'} onClose={() => setAsking(null)} onImport={() => act.import(asking?.what === 'add' ? asking.to : section)} onAdded={show} onByHand={(id) => { fresh.current = id }} also={alsoFor(asking?.what === 'add' ? asking.to : section)} />
+      <AddDialog open={asking?.what === 'add'} onClose={() => setAsking(null)} onShow={showMine} onImport={() => act.import(asking?.what === 'add' ? asking.to : section)} onAdded={show} onByHand={(id) => { fresh.current = id }} also={alsoFor(asking?.what === 'add' ? asking.to : section)} />
       <CiteDialog items={asking?.what === 'cite' ? asked : null} onClose={() => setAsking(null)} />
       <ExportDialog items={asking?.what === 'export' ? asked : null} name={asking?.what === 'export' ? asking.name : title} onClose={() => setAsking(null)} />
       <SearchDialog open={asking?.what === 'search'} query={advanced ?? NO_QUERY} onClose={() => setAsking(null)} onShow={(q) => { setAsking(null); setPicked(new Set()); setAdvanced(q) }} onExport={(items) => act.export(items, t('advancedSearch'))} />
