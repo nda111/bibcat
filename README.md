@@ -8,7 +8,7 @@ Add it in one click, check its references, and have your library everywhere you 
 </p>
 
 <p align="center">
-<a href="https://github.com/nda111/bibcat/releases/latest"><img src="https://img.shields.io/github/v/release/nda111/bibcat?filter=extension-v*&label=release&logo=github&color=17703a" alt="Latest release of the extension"></a>
+<a href="https://github.com/nda111/bibcat/releases/latest"><img src="https://img.shields.io/github/v/release/nda111/bibcat?label=release&logo=github&color=17703a" alt="Latest release"></a>
 <a href="https://bibcat.ghyeok.com/"><img src="https://img.shields.io/website?url=https%3A%2F%2Fbibcat.ghyeok.com%2F&label=bibcat.ghyeok.com&color=17703a" alt="The site"></a>
 <a href="LICENSE"><img src="https://img.shields.io/github/license/nda111/bibcat?color=17703a" alt="Licence: AGPL-3.0"></a>
 </p>
@@ -16,7 +16,7 @@ Add it in one click, check its references, and have your library everywhere you 
 <p align="center">
 <a href="https://bibcat.ghyeok.com/"><b>Open bibcat</b></a> ·
 <a href="https://github.com/nda111/bibcat/releases/latest"><b>The extension</b></a> ·
-<a href="apps/server/README.md"><b>Your own server</b></a> ·
+<a href="https://hubcat.ghyeok.com/"><b>Your own server</b></a> ·
 <a href="https://github.com/nda111/bibcat/issues">Report a problem</a>
 </p>
 
@@ -25,8 +25,8 @@ Add it in one click, check its references, and have your library everywhere you 
 bibcat is a reference manager, like Zotero or Mendeley, that runs in the browser. Add papers by their DOI or arXiv
 number, from the page you're reading, from BibTeX or RIS, or by dropping PDFs on it; sort them into collections and
 tags; copy a bibliography in APA, IEEE, MLA, Harvard or Vancouver; and check that every reference is real and right.
-It's free, there's no account, and your library stays in your browser. With [bibcat server](apps/server/README.md),
-it's the same in all your browsers instead.
+It's free, there's no account, and your library stays in your browser. Connected to your own CSW Studio server
+([hubcat](https://hubcat.ghyeok.com/)), it's the same in all your browsers instead.
 
 It's one of the CSW Studio family: [pdfcat](https://github.com/nda111/pdfcat) reads and edits PDFs, and opens
 bibcat's; [tabcat](https://github.com/nda111/tabcat) keeps your tabs.
@@ -42,14 +42,15 @@ or title it says it has, and filed under that reference.
 - **With the Chrome extension.** On a paper's page, a PDF, or pdfcat, press its button to add what's there, the PDF
   included, to the collection you choose. Install it by hand from the [latest release](https://github.com/nda111/bibcat/releases/latest)
   (see [below](#installing-the-extension-by-hand)).
-- **On your own server.** Run [bibcat server](apps/server/README.md) (pip), open its address in each
-  browser and sign in: the library, PDFs included, is kept there and in step between them.
+- **On your own server.** Run a CSW Studio server ([hubcat](https://hubcat.ghyeok.com/), with bibcat's plugin in it) and press
+  **Account** in bibcat's sidebar to connect: the library, PDFs included, is kept there and the same in all your browsers, and
+  pdfcat and bibcat reach each other through it. A bibcat-server 0.1's data moves in with `<name>-server migrate --from bibcat ~/.bibcat`.
 
 ### Installing the extension by hand
 
 The extension isn't in the Chrome Web Store yet. It works in Chromium-based browsers: Chrome, Edge, Brave, Whale and others.
 
-1. Download `extension-v<version>.zip` from the [latest release](https://github.com/nda111/bibcat/releases/latest) and unzip it.
+1. Download `bibcat-<version>-chrome.zip` from the [latest release](https://github.com/nda111/bibcat/releases/latest) and unzip it.
 2. Open `chrome://extensions` (`edge://extensions` in Edge) and turn on **Developer mode**.
 3. Click **Load unpacked** and pick the unzipped `bibcat` folder.
 
@@ -79,7 +80,7 @@ add from pdfcat to bibcat.
 
 ## Your library
 
-Your library is kept in your browser, or on a bibcat server you sign in to. Something is sent elsewhere only to look
+Your library is kept in your browser, and on your CSW Studio server once you've connected one. Something is sent elsewhere only to look
 references up: a DOI or arXiv number you add, the title of a PDF that has no DOI, and, when you check references, the
 title, first author, DOI and arXiv number of those you check. See the [privacy statement](https://bibcat.ghyeok.com/privacy).
 
@@ -90,20 +91,19 @@ Found a bug or have an idea? Tell us in [Issues](https://github.com/nda111/bibca
 ## Working on it
 
 ```sh
-uv sync                                  # Node.js, Playwright and the server, in .venv
+uv sync                                  # Node.js, Playwright, corecat's server and bibcat's plugin, in .venv
 export PATH=$PWD/.venv/bin:$PATH
 npm install && npm run dev               # http://localhost:5174
 npm run build && npm run build:test -w @bibcat/extension
-python tests/run.py                      # the browser tests
-python apps/server/tests/test_api.py     # the server's
-python tools/release.py                  # the extension's release zips, in releases/
+python tests/run.py                      # the tests (the browser's, the hub's and the plugin's)
 ```
 
-Releases: set the version in `apps/extension/package.json`, write `docs/releases/extension-v<version>.md`, commit, and push
-the tag `extension-v<version>`. GitHub builds, tests and publishes it (`.github/workflows/release.yml`).
+One version for all of it, in the root `package.json`. Releases: set it, write its section of `CHANGELOG.md`, run the tests,
+commit, and push the tag `v<version>`. GitHub builds the extension's zip and the plugin's wheel and puts them on the release
+(`.github/workflows/release.yml`).
 
-`apps/web` is the app, `apps/extension` the Chrome extension, `packages/ui` its parts (shared with pdfcat),
-`apps/server` bibcat server (from tabcat's).
+`apps/web` is the app, `apps/extension` the Chrome extension, `apps/plugin` bibcat's plugin for the CSW Studio server
+(`bibcat-server`). The shared parts (the UI, the hub, the sync, the server) are [corecat](https://github.com/nda111/corecat)'s.
 
 ## Licence
 

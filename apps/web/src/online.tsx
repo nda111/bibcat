@@ -1,10 +1,10 @@
 // Searching outside the library: works found by what's typed, where such things are kept (Crossref, Semantic Scholar), and added from
 // there. Only the words typed are sent. Beside it, what of one's own library matches the same words, so one there isn't added twice.
-import { Button } from '@bibcat/ui/components/button'
-import { Spinner } from '@bibcat/ui/components/spinner'
+import { Button } from '@corecat/ui/components/button'
+import { Spinner } from '@corecat/ui/components/spinner'
 import { cn } from 'cn'
 import { Check, Globe, Plus } from 'lucide-react'
-import { transitions } from '@bibcat/ui/motion'
+import { transitions } from '@corecat/ui/motion'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'

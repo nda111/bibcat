@@ -1,10 +1,10 @@
-import { Button } from '@bibcat/ui/components/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@bibcat/ui/components/dialog'
-import { Spinner } from '@bibcat/ui/components/spinner'
+import { Button } from '@corecat/ui/components/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@corecat/ui/components/dialog'
+import { Spinner } from '@corecat/ui/components/spinner'
 import { Copy, Download, FileUp, Folder, PenLine, Search } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Checkbox } from '@bibcat/ui/components/checkbox'
-import { ScrollArea } from '@bibcat/ui/components/scroll-area'
+import { Checkbox } from '@corecat/ui/components/checkbox'
+import { ScrollArea } from '@corecat/ui/components/scroll-area'
 import { cn } from 'cn'
 import { toast } from 'sonner'
 import { cite, citeInText, FORMATS, parse, STYLES, write, type Format, type Incoming, type LibraryFile, type Style } from './formats'
@@ -61,7 +61,7 @@ export function AddDialog({ open, onClose, onAdded, onShow, onImport, onByHand, 
             if (e.key === 'Enter' && words && !e.shiftKey) { e.preventDefault(); look() } // (words: looked for, not a line more)
             else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && text.trim()) void add()
           }}
-          className="bg-card focus-visible:border-primary/60 focus-visible:ring-primary/20 resize-y rounded-md border px-3 py-2 font-mono text-sm outline-none focus-visible:ring-3"
+          className="bg-card resize-y rounded-md border px-3 py-2 font-mono text-sm outline-none"
         />
         <AnimatePresence initial={false}>
           {sought && words && (

@@ -1,13 +1,13 @@
-import { ActionMenu, type MenuItem } from '@bibcat/ui/components/action-menu'
-import { ButtonMenu } from '@bibcat/ui/components/button-menu'
-import { ChangingText } from '@bibcat/ui/components/changing-text'
-import { ScrollArea } from '@bibcat/ui/components/scroll-area'
-import { dropLine } from '@bibcat/ui/lib/drop-line'
-import { press } from '@bibcat/ui/lib/press'
+import { ActionMenu, type MenuItem } from '@corecat/ui/components/action-menu'
+import { ButtonMenu } from '@corecat/ui/components/button-menu'
+import { ChangingText } from '@corecat/ui/components/changing-text'
+import { ScrollArea } from '@corecat/ui/components/scroll-area'
+import { press } from '@corecat/ui/lib/press'
 import { Appear, SectionHead } from './online'
-import { transitions } from '@bibcat/ui/motion'
+import { sharedIn } from './shares'
+import { transitions } from '@corecat/ui/motion'
 import { cn } from 'cn'
-import { ArrowUp, Check, ChevronRight, Columns3, Folder, Link2, MoveHorizontal, Paperclip } from 'lucide-react'
+import { ArrowUp, Check, ChevronRight, Columns3, Folder, Link2, MoveHorizontal, Paperclip, Users } from 'lucide-react'
 import { VERDICTS } from './verify/check'
 import { checkedOf } from './verify/store'
 import { LOOKS } from './verify/verdicts'
@@ -16,7 +16,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { FadeText } from './FadeText'
 import { useItemTip } from './ItemTip'
-import { done as dragDone, follow, over as dropUnder, type Drop } from './drag'
+import { drag, dropOf, type Drop } from './drag'
 import { t, type TextKey } from './i18n'
 import { authorsOf, changedElsewhere, rankOf, reorder, yearOf, type Collection, type Item } from './library'
 
@@ -58,7 +58,6 @@ export function sorted(items: Item[], sort: Sort, numbers: Map<string, number>) 
 }
 
 const typeName = (type: string) => { try { return t(`type_${type}` as TextKey) } catch { return type } }
-const line = dropLine('bg-primary/70 h-[3px] rounded-full')
 // (one going: it fades, and the room it had closes up as it goes, not at once after: those after it come up, or, scrolled to the end,
 // those before it down, smoothly; the list's height and so where it's scrolled to change little by little)
 // One coming (back, as Ctrl+Z brings it) opens its room the same way, so the rows around it move over rather than jump.
@@ -160,8 +159,31 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, so
     seen.observe(head)
     return () => seen.disconnect()
   }, [compact])
-  const latest = useRef({ picked, ids })
-  useEffect(() => { latest.current = { picked, ids } })
+  const latest = useRef({ picked, ids, ordered, sort, numbers, onDrop })
+  useEffect(() => { latest.current = { picked, ids, ordered, sort, numbers, onDrop } })
+  // Where references carried would go (corecat's drag: see drag.ts): what takes them in the sidebar or a folder here (a collection,
+  // "not in a collection", the trash: lit), or, in the library's own order, between two rows of the list (a line there)
+  useEffect(() => drag.addResolver((p, at, el) => {
+    if (p.kind !== 'items') return null
+    const target = el.closest<HTMLElement>('[data-drop]'), d = dropOf(target?.dataset.drop)
+    if (target && d) return { key: `drop ${target.dataset.drop}`, into: target, run: () => latest.current.onDrop(p.ids, d) }
+    const box = list.current, s = latest.current
+    if (!box || !s.ordered || s.sort.by !== 'num') return null
+    const area = box.closest<HTMLElement>('[data-scroller]')?.getBoundingClientRect()
+    if (!area || at.x < area.left || at.x > area.right || at.y < area.top || at.y > area.bottom) return null
+    // (the rows as they are, not the copies carried with the pointer: corecat puts those in the list too)
+    const rows = [...box.querySelectorAll<HTMLElement>('[data-row]:not(.corecat-lifted) [data-item]')], mine = box.getBoundingClientRect()
+    let k = rows.findIndex((row) => { const b = row.getBoundingClientRect(); return at.y < b.top + b.height / 2 })
+    if (k < 0) k = rows.length
+    const edge = k < rows.length ? rows[k]!.getBoundingClientRect().top : rows.at(-1)?.getBoundingClientRect().bottom ?? mine.top
+    const atIds = rows.map((row) => row.dataset.item!), before = (s.sort.down ? atIds[k - 1] : atIds[k]) ?? null
+    return {
+      key: `at ${k}`, line: { parent: box, left: 8, top: edge - mine.top - 1.5, width: box.clientWidth - 16, height: 3 },
+      run: () => reorder([...p.ids].sort((a, b) => (s.numbers.get(a) ?? 0) - (s.numbers.get(b) ?? 0)), before),
+    }
+  }), [])
+  const dragging = drag.useDragging()
+  useEffect(() => setMoving(dragging?.kind === 'items'), [dragging])
 
   // ---- picking
   function pickByClick(e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }, id: string) {
@@ -215,44 +237,26 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, so
     })
   }
 
-  // A row pressed: clicked, it's picked; dragged, those picked (it among them) go along, to wherever they're let go
+  // A row pressed: clicked, it's picked; dragged, those picked (it among them) are carried along, to wherever they're let go
   function grab(e: PointerEvent, id: string) {
     if (e.button !== 0) return
     e.stopPropagation()
     // (Ctrl held: what it's dragged over is picked, besides those already; clicked, as ever)
     if (e.ctrlKey || e.metaKey) return sweep(e, id)
     const box = list.current!
-    let going: string[] = [], before: string | null = null, between = false
-    press(e, {
-      slack: 5, scroller: box.closest<HTMLElement>('[data-scroller]'),
-      click: () => pickByClick(e, id),
-      start: () => {
-        const now = latest.current
-        if (!now.picked.has(id)) onPick(new Set([id]), id)
-        going = now.picked.has(id) ? now.ids.filter((x) => now.picked.has(x)) : [id]
-        setMoving(true)
-      },
-      move: ({ x, y }) => {
-        follow(x, y, going.length, t('dragging'), [...box.querySelectorAll<HTMLElement>('[data-item]')].filter((row) => going.includes(row.dataset.item!)).sort((a, b) => Number(b.dataset.item === id) - Number(a.dataset.item === id)))
-        between = false
-        if (dropUnder(x, y) || !ordered || sort.by !== 'num') return line.hide()
-        // (in the library's own order: between which two)
-        const rows = [...box.querySelectorAll<HTMLElement>('[data-item]')], r = box.closest<HTMLElement>('[data-scroller]')!.getBoundingClientRect(), mine = box.getBoundingClientRect()
-        if (x < r.left || x > r.right || y < r.top || y > r.bottom) return line.hide()
-        let at = rows.findIndex((row) => { const b = row.getBoundingClientRect(); return y < b.top + b.height / 2 })
-        if (at < 0) at = rows.length
-        const edge = at < rows.length ? rows[at]!.getBoundingClientRect().top : rows.at(-1)!.getBoundingClientRect().bottom
-        const atIds = rows.map((row) => row.dataset.item!)
-        before = (sort.down ? atIds[at - 1] : atIds[at]) ?? null
-        between = true
-        line.show(box, String(at), { left: 8, top: edge - mine.top - 1.5, width: box.clientWidth - 16 })
-      },
-      drop: ({ x, y }) => {
-        const on = dropUnder(x, y)
-        if (on) onDrop(going, on.drop)
-        else if (between) reorder([...going].sort((a, b) => (numbers.get(a) ?? 0) - (numbers.get(b) ?? 0)), before)
-      },
-      end: () => { line.hide(); dragDone(); setMoving(false) },
+    let going: string[] = [id]
+    drag.start(e, () => {
+      const now = latest.current
+      if (!now.picked.has(id)) onPick(new Set([id]), id)
+      going = now.picked.has(id) ? now.ids.filter((x) => now.picked.has(x)) : [id]
+      return { kind: 'items', ids: going }
+    }, {
+      label: t('dragging'), count: () => going.length, scroller: box.closest<HTMLElement>('[data-scroller]'), click: () => pickByClick(e, id),
+      // (the rows themselves, the one pressed first: each by its box, whose class stays as it is (the row's changes as it's picked, and
+      // would lose the mark that hides it where it was); and while they're carried, no row glides by motion's layout, only by the drag's)
+      // (the opacity motion left on each as it came in taken off first: its copy is then corecat's, see-through, and fades in as it lands)
+      carry: () => [...box.querySelectorAll<HTMLElement>('[data-row]:not(.corecat-lifted)')].filter((row) => going.includes(row.dataset.row!)).sort((a, b) => Number(b.dataset.row === id) - Number(a.dataset.row === id))
+        .map((row) => { row.style.removeProperty('opacity'); return row }),
     })
   }
 
@@ -313,6 +317,7 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, so
       case 'num': return <span data-number className="text-muted-foreground w-full cursor-ns-resize text-right text-xs tabular-nums select-none" onPointerDown={(e) => { if (e.button) return; e.stopPropagation(); sweep(e) }}>{numbers.get(i.id)}</span>
       case 'title': return (
         <span className="flex min-w-0 flex-1 items-center">
+          <SharedMark i={i} />
           {/* (room at its end for the fade: over the room, until it's too long, then over its words) */}
           <span className={cn('min-w-0 pr-5 font-medium', FADE, !i.csl.title && 'text-muted-foreground italic')}><ChangingText text={i.csl.title || t('untitled')} /></span>
           {/* (its address, opened from here) */}
@@ -329,7 +334,7 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, so
       case 'files': return <span className="text-muted-foreground grid w-full place-items-center">{i.files.length > 0 ? <Paperclip className="size-3.5" aria-label={t('hasFiles')} /> : null}</span>
     }
   }
-  const rowClass = (on: boolean) => cn('mx-1.5 cursor-default rounded-md select-none py-1.5 pl-2.5 text-sm transition-[background-color,opacity] duration-200', compact ? 'flex flex-col gap-0.5 py-2.5 pr-2.5' : 'grid items-center pr-[62px]', on ? 'bg-selected' : 'hover:bg-accent/60', on && moving && 'opacity-50')
+  const rowClass = (on: boolean) => cn('mx-1.5 cursor-default rounded-md select-none py-1.5 pl-2.5 text-sm transition-[background-color,opacity] duration-200', compact ? 'flex flex-col gap-0.5 py-2.5 pr-2.5' : 'grid items-center pr-[62px]', on ? 'bg-selected' : 'hover:bg-accent/60')
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -374,10 +379,12 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, so
                           <ActionMenu groups={folderMenu(c)}>
                             <div
                               data-folder={c.id} data-drop={`collection ${c.id}`} role="button" tabIndex={-1} onClick={() => onFolder(c.id)} style={grid} data-easing={!resizing || undefined}
-                              className={cn('hover:bg-accent/60 data-[over]:bg-primary/15 data-[over]:ring-primary/50 mx-1.5 cursor-default items-center rounded-md py-1.5 pl-2.5 text-sm transition-[background-color,box-shadow] duration-200 data-[over]:ring-2', compact ? 'flex gap-2 pr-2.5' : 'grid pr-[62px]')}
+                              className={cn('hover:bg-accent/60 data-[drop-into]:bg-primary/15 data-[drop-into]:ring-primary/50 mx-1.5 cursor-default items-center rounded-md py-1.5 pl-2.5 text-sm transition-[background-color,box-shadow] duration-200 data-[drop-into]:ring-2', compact ? 'flex gap-2 pr-2.5' : 'grid pr-[62px]')}
                             >
-                              {!compact && cols.shown.includes('num') ? <span className="flex justify-end"><Folder className="text-primary size-4" /></span> : <Folder className="text-primary size-4 shrink-0" />}
-                              <span className="flex min-w-0 items-center gap-2" style={compact ? undefined : { gridColumn: `${cols.shown.includes('num') ? 2 : 1} / -1` }}>
+                              {/* (its icon in the number's column, at the numbers' right edge: the cell's room after it as theirs) */}
+                              {!compact && cols.shown.includes('num') ? <span className="flex justify-end" style={cellStyle(COLS[0]!)}><Folder className="text-primary size-4" /></span> : <Folder className="text-primary size-4 shrink-0" />}
+                              {/* (its name where the references' titles are: past the number's column and the check's, if shown) */}
+                              <span className="flex min-w-0 items-center gap-2" style={compact ? undefined : { gridColumn: `${Math.max(1, cols.shown.indexOf('title') + 1)} / -1` }}>
                                 <FadeText className="flex-1 font-medium">{c.name}</FadeText>
                                 <span className="text-muted-foreground text-xs tabular-nums">{count}</span><ChevronRight className="text-muted-foreground size-3.5" />
                               </span>
@@ -388,11 +395,11 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, so
                       {items.map((i) => {
                         const on = picked.has(i.id), source = i.csl['container-title'] ?? i.csl.publisher ?? ''
                         return (
-                          <motion.div key={i.id} layout="position" {...COME} exit={{ ...GONE, x: -24 }} className="overflow-hidden" transition={{ ...transitions.base, layout: transitions.base }}>
+                          <motion.div key={i.id} data-key={i.id} data-row={i.id} layout={moving ? false : 'position'} {...COME} exit={{ ...GONE, x: -24 }} className="overflow-hidden" transition={{ ...transitions.base, layout: transitions.base }}>
                             <div data-item={i.id} onPointerEnter={(e) => tip.enter(e, i)} onPointerMove={(e) => tip.move(e, i)} onPointerLeave={tip.leave} data-easing={!resizing || undefined} data-elsewhere={changedElsewhere(i.id) ? String(i.modified) : undefined} role="option" aria-selected={on} onPointerDown={(e) => grab(e, i.id)} style={grid} className={rowClass(on)}>
                               {compact ? (
                                 <>
-                                  <span className={cn('line-clamp-2 min-w-0 font-medium', !i.csl.title && 'text-muted-foreground italic')}>{i.csl.title || t('untitled')}</span>
+                                  <span className={cn('line-clamp-2 min-w-0 font-medium', !i.csl.title && 'text-muted-foreground italic')}><SharedMark i={i} inline />{i.csl.title || t('untitled')}</span>
                                   <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
                                     <span className="truncate">{[authorsOf(i.csl), yearOf(i.csl), source].filter(Boolean).join(' · ') || '-'}</span>{i.files.length > 0 && <Paperclip className="size-3 shrink-0" />}
                                   </span>
@@ -449,4 +456,17 @@ function textWidth(text: string, font: string) {
   pen ??= document.createElement('canvas').getContext('2d')!
   pen.font = `${font} ${getComputedStyle(document.body).fontFamily}`
   return pen.measureText(text).width
+}
+
+/** A reference in a shared collection's bundle (the others in it have it too, unlike one of the account's own, a copy of it, say): a small
+ *  people mark before its title, naming the shared collection (its tooltip) */
+function SharedMark({ i, inline }: { i: Item; inline?: boolean }) {
+  const root = i.share ? sharedIn(i) : undefined
+  if (!i.share) return null
+  return (
+    <span data-shared={i.share} title={t('sharedIn', { name: root?.name ?? '' })} aria-label={t('sharedIn', { name: root?.name ?? '' })}
+      className={cn('text-primary/75 shrink-0', inline ? 'mr-1 inline-grid align-[-2px]' : 'mr-1.5 grid place-items-center')}>
+      <Users className="size-3.5" />
+    </span>
+  )
 }

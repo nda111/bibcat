@@ -1,5 +1,5 @@
-# The development environment only (nothing here is shipped): `uv sync` puts Node.js, npm, the browser tests' Playwright and
-# the server (apps/server, installed editable) in .venv. The app itself is in apps/ and packages/ (see package.json).
+# The development environment only (nothing here is shipped): `uv sync` puts Node.js, npm, the browser tests' Playwright, corecat's
+# server (its release file) and bibcat's plugin (apps/plugin, installed editable) in .venv. The app itself is in apps/ (see package.json).
 [project]
 name = "bibcat-dev"
 version = "0.0.0"
@@ -12,11 +12,14 @@ dev = [
     "playwright",
     "httpx",
     "pytest",
+    "corecat-server",
     "bibcat-server",
 ]
 
 [tool.uv]
 package = false
 
+# (corecat's server: its GitHub release file, moved on as corecat releases)
 [tool.uv.sources]
-bibcat-server = { path = "apps/server", editable = true }
+corecat-server = { url = "https://github.com/nda111/corecat/releases/download/v1.3.3/corecat_server-1.3.3-py3-none-any.whl" }
+bibcat-server = { path = "apps/plugin", editable = true }

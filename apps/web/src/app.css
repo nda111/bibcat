@@ -1,4 +1,5 @@
-@import "@bibcat/ui/styles.css";
+@import "@corecat/ui/styles.css";
+@import "@corecat/ui/themes/bibcat.css";
 
 /* What scrolls without a ScrollArea (a box with a little too much in it): as slim, and in the same colour */
 @layer base { * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted-foreground) 40%, transparent) transparent; } }
@@ -16,8 +17,8 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
 [data-elsewhere] { animation: from-elsewhere 1.8s ease-out; }
 @media (prefers-reduced-motion: reduce) { [data-elsewhere] { animation: none; } }
 
-/* Something dragged by the pointer: no text is selected on the way (see drag.ts) */
-.dragging, .dragging * { user-select: none !important; cursor: grabbing !important; }
+/* Something dragged by the pointer (corecat's drag, drag.ts; or a box drawn to pick): no text is selected on the way */
+.dragging, .dragging *, :root[data-dragging], :root[data-dragging] * { user-select: none !important; cursor: grabbing !important; }
 /* The columns going back to their own widths (a double click on an edge) */
 [data-easing] { transition: grid-template-columns .28s cubic-bezier(.22, 1, .36, 1); }
 

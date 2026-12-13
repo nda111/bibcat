@@ -1,6 +1,6 @@
 // The library: references (each as CSL-JSON, what citation styles read, with bibcat's own about it), the collections they're in,
-// and the PDFs attached to them. Kept in this browser (IndexedDB) and, with a bibcat server, passed between the account's
-// browsers (see sync.ts). Every change is a whole reference or collection put, or one taken away: what's changed is told as
+// and the PDFs attached to them. Kept in this browser (IndexedDB) and, connected to a CSW Studio server, kept the same in each of the
+// account's browsers (see sync.ts). Every change is a whole reference or collection put, or one taken away: what's changed is told as
 // such (`changes`), in the order it was made, which is how it's sent.
 import { useSyncExternalStore } from 'react'
 
@@ -42,9 +42,18 @@ export type Item = {
   trashed?: number
   /** looked up by the reference check (see verify/), as it was then: kept with it (and so on the server); its details changed since, gone */
   checked?: CheckedHere
+  /** in a shared collection's bundle: that share's id (shares.ts); none: the account's own */
+  share?: string
 }
-export type Collection = { id: string; name: string; parent: string | null; added: number; /** its place among those beside it: lower first (none: by name, after those with one) */ rank?: number }
-export type Library = { items: Map<string, Item>; collections: Map<string, Collection> }
+export type Collection = {
+  id: string; name: string; parent: string | null; added: number; /** its place among those beside it: lower first (none: by name, after those with one) */ rank?: number
+  /** in a shared collection's bundle: that share's id (shares.ts) */
+  share?: string
+  /** (the account's own data only) where a shared collection goes, its share's data not here yet: kept apart (Library.stubs), never shown */
+  stub?: boolean
+}
+/** `stubs`: shared collections whose share's data isn't here yet, where they go (shares.ts); not shown */
+export type Library = { items: Map<string, Item>; collections: Map<string, Collection>; stubs: Map<string, Collection> }
 /** One change: a whole one put, or (null) taken away */
 export type Change = { kind: 'item'; id: string; value: Item | null } | { kind: 'collection'; id: string; value: Collection | null }
 
@@ -82,7 +91,7 @@ async function all<T>(store: Store) {
 }
 
 // ---- what's there now, for the page (and who's told when it changes)
-let now: Library = { items: new Map(), collections: new Map() }
+let now: Library = { items: new Map(), collections: new Map(), stubs: new Map() }
 let ready = false
 const listeners = new Set<() => void>()
 const tell = () => listeners.forEach((l) => l())
@@ -95,7 +104,11 @@ export async function load() {
   try {
     const [items, collections] = await Promise.all([all<Item>('items'), all<Collection>('collections')])
     // (what was made meanwhile, before this came: kept, over what was kept)
-    now = { items: new Map([...items.map((i) => [i.id, i] as const), ...now.items]), collections: new Map([...collections.map((c) => [c.id, c] as const), ...now.collections]) }
+    now = {
+      items: new Map([...items.map((i) => [i.id, i] as const), ...now.items]),
+      collections: new Map([...collections.filter((c) => !c.stub).map((c) => [c.id, c] as const), ...now.collections]),
+      stubs: new Map([...collections.filter((c) => c.stub).map((c) => [c.id, c] as const), ...now.stubs]),
+    }
   } catch (e) {
     console.error(e) // (a browser that keeps nothing, as a private window may: for this visit only)
   }
@@ -103,13 +116,19 @@ export async function load() {
   tell()
 }
 
-// References changed in another browser, just now: when (the list shows them so for a moment: see ItemList)
+// References changed in another browser, just now: when (the list shows them so for a moment: see ItemList). Not what an engine hands
+// over as it catches up (as the page loads, say: corecat's `catchingUp`)
 const fresh = new Map<string, number>()
 export const changedElsewhere = (id: string) => Date.now() - (fresh.get(id) ?? 0) < 1800
 
-// Changes made here go to whoever sends them on (sync.ts); those that come from elsewhere are only applied
-const made = new Set<(changes: Change[]) => void>()
-export const onChanges = (listen: (changes: Change[]) => void) => { made.add(listen); return () => void made.delete(listen) }
+// Changes made here go to whoever sends them on (sync.ts), with what each was before (a reference moving between the account's own and a
+// share's: shares.ts); those that come from elsewhere are only applied. 'share': sharing's own (a collection shared, left): not undone
+export type From = 'elsewhere' | 'history' | 'final' | 'aside' | 'share'
+const made = new Set<(changes: Change[], before: (Item | Collection | null)[], from: From | undefined) => void>()
+export const onChanges = (listen: (changes: Change[], before: (Item | Collection | null)[], from: From | undefined) => void) => { made.add(listen); return () => void made.delete(listen) }
+/** What a change made here comes to (shares.ts: a reference put in a shared collection, say, is copied there); null: not allowed */
+let guard: (changes: Change[], from: From | undefined) => Change[] | null = (c) => c
+export const setGuard = (g: typeof guard) => { guard = g }
 
 // ---- what's been done here, to be undone (Ctrl+Z) and done again (Ctrl+Shift+Z): each step, how it all was before and after.
 // Changes to one reference close together (a field being written) are one step.
@@ -153,17 +172,26 @@ export function redo() {
 
 /** Changes, made here (`from` unset: a step to be undone; 'history': one undone or done again; 'final': one that can't be, as what's
  * deleted for good) or come from elsewhere: in what's shown at once, and kept */
-export function apply(changes: Change[], from?: 'elsewhere' | 'history' | 'final' | 'aside') {
+export function apply(changes: Change[], from?: From, how?: { catchingUp: boolean }) {
   if (!changes.length) return
+  if (!from || from === 'aside' || from === 'final' || from === 'history') {
+    const g = guard(changes, from)
+    if (!g) return
+    changes = g
+    if (!changes.length) return
+  }
   if (!from) record(changes)
   if (from === 'final') forget(changes)
-  const items = new Map(now.items), collections = new Map(now.collections)
+  const before = changes.map((c) => ((c.kind === 'item' ? now.items : c.value?.stub ? now.stubs : now.collections) as Map<string, Item | Collection>).get(c.id) ?? (c.kind === 'collection' ? now.stubs.get(c.id) : undefined) ?? null)
+  const items = new Map(now.items), collections = new Map(now.collections), stubs = new Map(now.stubs)
   for (const c of changes) {
-    const into = (c.kind === 'item' ? items : collections) as Map<string, unknown>
-    if (c.value) into.set(c.id, c.value)
-    else into.delete(c.id)
+    if (c.kind === 'item') { if (c.value) items.set(c.id, c.value); else items.delete(c.id); continue }
+    if (c.value?.stub) { stubs.set(c.id, c.value); collections.delete(c.id); continue }
+    stubs.delete(c.id)
+    if (c.value) collections.set(c.id, c.value)
+    else collections.delete(c.id)
   }
-  now = { items, collections }
+  now = { items, collections, stubs }
   tell()
   void write(['items', 'collections'], (tx) => {
     for (const c of changes) {
@@ -172,8 +200,9 @@ export function apply(changes: Change[], from?: 'elsewhere' | 'history' | 'final
       else store.delete(c.id)
     }
   }).catch(console.error)
-  if (from !== 'elsewhere') made.forEach((listen) => listen(changes))
-  else { const at = Date.now(); for (const c of changes) if (c.kind === 'item' && c.value) fresh.set(c.id, at) }
+  if (from !== 'elsewhere') made.forEach((listen) => listen(changes, before, from))
+  // (lit up: a reference another browser changed just now; not one taken as it was, nor any an engine hands over as it catches up)
+  else if (!how?.catchingUp) { const at = Date.now(); changes.forEach((c, k) => { if (c.kind === 'item' && c.value && before[k] && JSON.stringify(before[k]) !== JSON.stringify(c.value)) fresh.set(c.id, at) }) }
 }
 /** All of it in place of what's there (a whole copy from the server) */
 export function replace(items: Item[], collections: Collection[]) {
@@ -184,6 +213,16 @@ export function replace(items: Item[], collections: Collection[]) {
     ...collections.map((value) => ({ kind: 'collection' as const, id: value.id, value })),
   ]
   apply(changes, 'elsewhere')
+}
+
+/** Signed out (sync.ts): the account's library out of this browser, as one never connected has it: no references, no collections, no
+ *  PDFs, and no undo history (which held them too) */
+export async function clearHere() {
+  undos.length = 0; redos.length = 0; stepsChanged()
+  fresh.clear()
+  now = { items: new Map(), collections: new Map(), stubs: new Map() }
+  tell()
+  await write(['items', 'collections', 'files'], (tx) => { for (const s of ['items', 'collections', 'files'] as const) tx.objectStore(s).clear() })
 }
 
 // ---- what's done to it, as changes

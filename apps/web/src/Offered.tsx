@@ -1,33 +1,35 @@
 // References offered to bibcat by an address (#add=…: from pdfcat, or any link): asked about before anything's added, as any site
 // could make such a link. What they are (looked up, as they are), where they'd go (this browser, or an account on a server), into which
 // collection; those already there left out to begin with. Added, the page that opened this one (pdfcat) is told how many.
-import { Button } from '@bibcat/ui/components/button'
-import { Checkbox } from '@bibcat/ui/components/checkbox'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@bibcat/ui/components/dialog'
-import { ScrollArea } from '@bibcat/ui/components/scroll-area'
-import { Select } from '@bibcat/ui/components/select'
-import { Spinner } from '@bibcat/ui/components/spinner'
+import { Button } from '@corecat/ui/components/button'
+import { Checkbox } from '@corecat/ui/components/checkbox'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@corecat/ui/components/dialog'
+import { ScrollArea } from '@corecat/ui/components/scroll-area'
+import { Select } from '@corecat/ui/components/select'
+import { Spinner } from '@corecat/ui/components/spinner'
 import { cn } from 'cn'
 import { Cloud, Monitor } from 'lucide-react'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { t } from './i18n'
-import { addItems, authorsOf, byRank, clean, useLibrary, yearOf, type Csl, type Item } from './library'
+import { addItems, apply, authorsOf, byRank, clean, libraryStore, useLibrary, yearOf, type Csl, type Item } from './library'
 import { identify, lookUp, tidy } from './lookup'
-import { useSync } from './sync'
+import { appOrigin, family } from '@corecat/client'
+import { hubOrigin, startHub, useAccountWhere } from './hub'
 
 /** As many as are taken from one address; more are left out, and that's said */
 export const MOST = 500
 /** One offered: what identifies it, or a reference as told (CSL-JSON) */
 export type Offer = { what: string } | { csl: Csl }
-type Offered = { offers: Offer[]; cut: number }
+/** `from`: sent by another account (bibcat's mailbox: messages.ts), with its note; `taken`: told once they're added */
+type Offered = { offers: Offer[]; cut: number; from?: { name: string; note: string }; taken?: () => void; dropped?: () => void }
 
 // (one address after another, each asked about in turn)
 let queue: Offered[] = []
 const listeners = new Set<() => void>()
 const tell = () => listeners.forEach((l) => l())
-export function offer(offers: Offer[]) {
-  queue = [...queue, { offers: offers.slice(0, MOST), cut: Math.max(0, offers.length - MOST) }]
+export function offer(offers: Offer[], more: Pick<Offered, 'from' | 'taken' | 'dropped'> = {}) {
+  queue = [...queue, { offers: offers.slice(0, MOST), cut: Math.max(0, offers.length - MOST), ...more }]
   tell()
 }
 const useOffered = () => useSyncExternalStore((l) => { listeners.add(l); return () => void listeners.delete(l) }, () => queue[0] ?? null)
@@ -43,8 +45,10 @@ export function offersIn(text: string): Offer[] {
   return s.split(/\n+/).map((l) => l.trim()).filter(Boolean).map((what) => ({ what }))
 }
 
-// (the pages that may be told what came of it: pdfcat's, and pdfcat's own while it's made)
-const TOLD = ['https://pdfcat.ghyeok.com', 'http://localhost:5173']
+// (the pages that may be told what came of it: pdfcat's, at its own address or at the server's own site this page is at; and pdfcat's own
+// while it's made)
+const TOLD = new Set(['https://pdfcat.ghyeok.com', ...(import.meta.env.DEV ? ['http://localhost:5173'] : [])])
+void hubOrigin().then((h) => (h && !['localhost', '127.0.0.1'].includes(location.hostname) ? appOrigin('pdfcat') : null)).then((at) => { if (at) TOLD.add(at) }, () => {})
 
 const norm = (s = '') => s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 const firstOf = (c: Csl) => norm(c.author?.[0]?.family ?? c.author?.[0]?.literal ?? '')
@@ -57,7 +61,7 @@ function already(c: Csl, items: Item[]) {
 type Row = { offer: Offer; csl: Csl | null; state: 'looking' | 'found' | 'missing' | 'given' }
 
 export function OfferedDialog() {
-  const offered = useOffered(), library = useLibrary(), sync = useSync()
+  const offered = useOffered(), library = useLibrary(), where = useAccountWhere()
   const [rows, setRows] = useState<Row[]>([]), [fill, setFill] = useState(true), [picked, setPicked] = useState<Set<number>>(new Set()), [into, setInto] = useState(''), [busy, setBusy] = useState(false)
   const items = useMemo(() => [...library.items.values()], [library])
 
@@ -87,7 +91,9 @@ export function OfferedDialog() {
   }, [offered, fill])
 
   if (!offered) return null
-  const done = () => { setBusy(false); setInto(''); next() }
+  // (closed without adding: told, as one sent by mail waits to be added another time)
+  let taken = false
+  const done = () => { if (!taken) offered.dropped?.(); setBusy(false); setInto(''); next() }
   const chosen = rows.map((r, k) => (picked.has(k) && r.csl ? r.csl : null)).filter((c): c is Csl => !!c)
   const paths = (() => {
     const out: { value: string; label: string }[] = [], walk = (parent: string | null, before: string) => { for (const c of [...library.collections.values()].filter((x) => x.parent === parent).sort(byRank)) { out.push({ value: c.id, label: before + c.name }); walk(c.id, `${before}${c.name} › `) } }
@@ -98,6 +104,8 @@ export function OfferedDialog() {
     setBusy(true)
     const added = addItems(chosen.map((c) => clean(c)), { collections: into && library.collections.has(into) ? [into] : [] })
     toast.success(t('added', { n: String(added.length) }))
+    offered.taken?.()
+    taken = true
     // (the page that sent them: told, if it's one that may be)
     const opener = window.opener as Window | null
     for (const origin of TOLD) try { opener?.postMessage({ source: 'bibcat', type: 'added', n: added.length }, origin) } catch { /* gone */ }
@@ -109,9 +117,14 @@ export function OfferedDialog() {
         <DialogHeader className="shrink-0"><DialogTitle>{t('offeredTitle', { n: String(rows.length) })}</DialogTitle></DialogHeader>
         {/* (where they'd go: this browser, or the account this page is signed in to, on its server) */}
         <p data-where className="text-muted-foreground -mt-2 flex shrink-0 items-center gap-1.5 text-xs">
-          {sync.on ? <Cloud className="size-3.5" /> : <Monitor className="size-3.5" />}
-          {sync.on ? t('offeredServer', { host: location.host, name: sync.me.name || sync.me.username }) : t('offeredBrowser')}
+          {where ? <Cloud className="size-3.5" /> : <Monitor className="size-3.5" />}
+          {where ? t('offeredServer', where) : t('offeredBrowser')}
         </p>
+        {/* (sent by another account: who, and what they said) */}
+        {offered.from && <div data-from className="-mt-1 flex shrink-0 flex-col gap-1 rounded-md border px-3 py-2 text-sm">
+          <span className="text-muted-foreground text-xs">{t('offeredFrom', { name: offered.from.name })}</span>
+          {offered.from.note && <p className="break-keep whitespace-pre-wrap">{offered.from.note}</p>}
+        </div>}
         {offered.cut > 0 && <p className="shrink-0 text-xs text-amber-700 dark:text-amber-300">{t('offeredCut', { n: String(offered.cut), most: String(MOST) })}</p>}
         <ScrollArea className="-mx-2 min-h-0 flex-1 *:first:px-2">
           <ul className="flex flex-col gap-1 py-1">
@@ -144,4 +157,29 @@ export function OfferedDialog() {
       </DialogContent>
     </Dialog>
   )
+}
+
+/**
+ * Another CSW Studio app asking bibcat to `add` works ({ works: CSL-JSON[] }: pdfcat's references, through the user's server or a bibcat
+ * tab here: corecat's family). Asked by an app of the family, not an address any site could make, they're added at once (those already
+ * in the library left out), and filled in from their DOIs as those are looked up. Answered: { ok, added }.
+ */
+export function answerAdd() {
+  void startHub().then(() => family.answer('add', (body, from) => {
+    const works = (body as { works?: unknown } | null)?.works
+    if (!Array.isArray(works)) return { ok: false, reason: 'works' }
+    const items = [...libraryStore.get().items.values()]
+    const fresh = works.slice(0, MOST).filter((x): x is Record<string, unknown> => !!x && typeof x === 'object').map((x) => clean(tidy(x))).filter((c) => !already(c, items))
+    const added = addItems(fresh)
+    if (added.length) toast.success(t('addedFrom', { n: String(added.length), app: String(from ?? 'pdfcat') }))
+    void (async () => {
+      for (const it of added) {
+        const id = it.csl.DOI ? identify(it.csl.DOI) : null, found = id && (await lookUp(id).catch(() => null))
+        const now = libraryStore.get().items.get(it.id)
+        // (what was looked up, not a change made: no step to undo, but sent as the rest)
+        if (found && now) apply([{ kind: 'item', id: it.id, value: { ...now, csl: clean({ ...now.csl, ...found }), modified: Date.now() } }], 'aside')
+      }
+    })()
+    return { ok: true, added: added.length }
+  }))
 }

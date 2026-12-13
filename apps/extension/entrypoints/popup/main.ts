@@ -1,44 +1,22 @@
 // The toolbar button: what bibcat would take from this page (a paper; a PDF, with its file; pdfcat's documents, those checked), into
-// which collection, added with a click (the tab in front stays in front); and where bibcat is
-import { address, collections, DEFAULT_ADDRESS, filesOfPage, givenOf, hand, normalized, readPage, type Found, type Given } from '../../bibcat'
-import { link, linkedIn, originOf } from '../../linked'
+// which collection, added with a click (the tab in front stays in front)
+import { collections, filesOfPage, givenOf, hand, readPage, type Found, type Given } from '../../bibcat'
 
 const ko = navigator.language.startsWith('ko')
 const TEXT: Record<string, [string, string]> = {
-  looking: ['Looking at this page…', '이 페이지를 살피는 중…'], addPage: ['Add to bibcat', 'bibcat에 추가'], where: ['Where bibcat is', 'bibcat 주소'],
-  address: [`bibcat.ghyeok.com, or your own server's address`, 'bibcat.ghyeok.com 또는 직접 운영하는 서버 주소'], into: ['Add to', '추가할 곳'], library: ['The library (no collection)', '라이브러리 (컬렉션 없음)'],
+  looking: ['Looking at this page…', '이 페이지를 살피는 중…'], addPage: ['Add to bibcat', 'bibcat에 추가'],
+  into: ['Add to', '추가할 곳'], library: ['The library (no collection)', '라이브러리 (컬렉션 없음)'],
   nothing: ['This page can’t be read (a browser page, say).', '이 페이지는 읽을 수 없습니다(브라우저 자체 페이지 등).'],
   byDoi: ['Found by its DOI', 'DOI로 찾음'], byArxiv: ['Found by its arXiv number', 'arXiv 번호로 찾음'], byPage: ['From what the page says of itself', '페이지 정보로 만듦'],
   pdf: ['A PDF: added with its file', 'PDF: 파일과 함께 추가'], pdfcat: ['pdfcat: the documents to add', 'pdfcat: 추가할 문서'], all: ['All', '전체'],
   adding: ['Adding…', '추가하는 중…'], fetching: ['Getting the PDF…', 'PDF 받는 중…'], handing: ['Handing to bibcat…', 'bibcat에 넘기는 중…'], noFile: ['Added to bibcat without its file: %n', '파일 없이 bibcat에 추가했습니다: %n개'], added: ['Added to bibcat: %n', 'bibcat에 추가했습니다: %n개'], failed: ['Nothing was added.', '추가하지 못했습니다.'],
-  linked: ['Linked addresses: %n', '연결된 주소: %n개'], manage: ['Manage…', '관리…'],
 }
 const say = (k: string) => TEXT[k]![ko ? 1 : 0]
 for (const el of document.querySelectorAll<HTMLElement>('[data-t]')) el.textContent = say(el.dataset.t!)
 
-const field = document.querySelector<HTMLInputElement>('#address')!, button = document.querySelector<HTMLButtonElement>('#add')!, card = document.querySelector<HTMLElement>('#found')!
+const button = document.querySelector<HTMLButtonElement>('#add')!, card = document.querySelector<HTMLElement>('#found')!
 const status = document.querySelector<HTMLElement>('#status')!
-field.value = await address()
-field.placeholder = DEFAULT_ADDRESS
-field.addEventListener('change', async () => {
-  // (kept first: the browser's question about the address may close this window)
-  let to = ''
-  try { to = field.value.trim() ? normalized(field.value) : '' } catch { field.value = await address(); return }
-  await browser.storage.sync.set({ address: to })
-  field.value = await address()
-  // (to find a tab of it that's open, rather than open another each time: asked once, for that address only; a server of one's own, linked
-  // too (see linked.ts), so that the family's apps there may ask this extension where bibcat is)
-  if (to && originOf(to)) { if (await link(originOf(to)).catch(() => false)) await showLinked() }
-  else if (to) await browser.permissions.request({ origins: [`${new URL(to).origin}/*`] }).catch(() => false)
-})
 
-// The addresses of one's own linked with the family's apps (linked.ts: in link.html, or bibcat's own here): how many, and the settings,
-// where they're undone and more are found (setup.html)
-async function showLinked() {
-  document.querySelector('#linked-n')!.textContent = say('linked').replace('%n', String((await linkedIn()).length))
-}
-document.querySelector('#manage')!.addEventListener('click', () => void browser.runtime.sendMessage({ type: 'setup' }).finally(() => window.close()))
-await showLinked()
 
 // Into which collection: bibcat's, one under another (as the last chosen, kept), in bibcat's own pull-down
 const kept = (await browser.storage.local.get('into')).into as string | undefined

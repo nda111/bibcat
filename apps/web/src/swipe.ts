@@ -1,4 +1,4 @@
-import { still } from '@bibcat/ui/lib/press'
+import { still } from '@corecat/ui/lib/press'
 import { useEffect, useRef } from 'react'
 
 /**

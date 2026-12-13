@@ -1,17 +1,19 @@
 import { readFileSync } from 'node:fs'
 import { defineConfig } from 'wxt'
-import { FAMILY, hello } from './family'
+import { familyHooks, familyManifest } from '@corecat/extension/wxt'
 
-const version: string = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
-// (unpacked, built for development or the tests, or to install by hand from a GitHub release (--mode hand: tools/release.py): always the
-// same ID, mlphbmgdfddbjhepeemiecogbpngaohj, which pages there may be told (<app>:ext-id:bibcat); the store's build has the store's own.
-// Only the public half is kept: nothing is signed with it)
+// The version is the repository's one, in its root package.json (the web's, the extension's and the plugin's)
+// (the manifest takes only numbers: 2.0.0-dev is 2.0.0 there, and in hello.json as the extension answers it)
+const version: string = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version.replace(/-.*/, '')
+// (unpacked, built for development or the tests, or to install by hand from a GitHub release (--mode hand): always the same ID,
+// mlphbmgdfddbjhepeemiecogbpngaohj; the store's build has the store's own. Only the public half is kept: nothing is signed with it)
 const devKey = readFileSync(new URL('./dev-key.pub', import.meta.url), 'utf8').trim()
 
 export default defineConfig({
-  zip: { artifactTemplate: 'bibcat-{{version}}-{{browser}}.zip' },
+  zip: { artifactTemplate: 'bibcat-{{version}}-{{browser}}.zip' }, // (for the Chrome Web Store, and the release: see .github/workflows/release.yml)
   manifest: ({ mode }) => ({
     name: 'bibcat',
+    version,
     description: '__MSG_extDescription__',
     default_locale: 'en',
     minimum_chrome_version: '123',
@@ -20,17 +22,12 @@ export default defineConfig({
     action: { default_title: '__MSG_addPage__', default_icon: { 16: 'icon/16.png', 32: 'icon/32.png' } },
     // (the page in front, when the button or a menu is used on it, and nothing else; where bibcat is, kept)
     permissions: ['activeTab', 'scripting', 'contextMenus', 'storage'],
-    // (bibcat's own address, to find a tab of it open; another one (a server of one's own) is asked for when it's given)
-    host_permissions: ['https://bibcat.ghyeok.com/*', ...(mode === 'test' ? ['http://localhost/*', /* (IEEE's: stood in for in tests/test_extension.py) */ 'https://ieeexplore.ieee.org/*', 'https://mine.example/*' /* (a server of one's own, linked: the browser can't be asked in the tests) */] : [])],
+    // (bibcat's own address, to find a tab of it open; another one (bibcat at a server's own site) is asked for when it's given)
+    host_permissions: ['https://bibcat.ghyeok.com/*', ...(mode === 'test' ? ['http://localhost/*', /* (IEEE's: stood in for in tests/test_extension.py) */ 'https://ieeexplore.ieee.org/*'] : [])],
     optional_host_permissions: ['https://*/*', 'http://*/*'],
-    // (the family's apps: see family.ts. Neither asks the user for anything.)
-    externally_connectable: { matches: [...FAMILY, ...(mode === 'test' || mode === 'development' ? ['http://localhost/*'] : [])] },
-    // (the settings: the linked addresses (setup.html))
-    options_ui: { page: 'setup.html', open_in_tab: true },
-    web_accessible_resources: [{ resources: ['hello.json', 'link.html'], matches: ['<all_urls>'] }],
+    // (the CSW Studio apps' pages, family protocol 1: corecat's. Neither asks the user for anything)
+    ...familyManifest(mode),
     ...((mode === 'test' || mode === 'development' || mode === 'hand') && { key: devKey }),
   }),
-  hooks: {
-    'build:publicAssets': (_wxt, files) => void files.push({ relativeDest: 'hello.json', contents: JSON.stringify(hello(version)) }),
-  },
+  hooks: familyHooks('bibcat', version),
 })

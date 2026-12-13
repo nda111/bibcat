@@ -49,7 +49,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
 
     # a paper's page: found by its DOI; added in a bibcat tab opened behind it (not brought forward), the popup saying so
     paper = ctx.new_page(); paper.goto(pages + 'paper.html')
-    pop = button(paper); expect(pop.locator('#found')).to_contain_text('DOI로 찾음 · 10.1109/CVPR.2016.90'); expect(pop.locator('#address')).to_have_value(bibcat)
+    pop = button(paper); expect(pop.locator('#found')).to_contain_text('DOI로 찾음 · 10.1109/CVPR.2016.90'); expect(pop.locator('#address')).to_have_count(0)  # (no place to say where bibcat is: always bibcat.ghyeok.com)
     added(pop, 'bibcat에 추가했습니다: 1개')
     b = bibcat_tab(); b.on('pageerror', lambda e: problems.append(str(e)))
     items = b.locator('[data-item]'); expect(items).to_have_count(1); expect(items.first).to_contain_text('Deep Residual Learning')
@@ -116,20 +116,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         pop.locator('#add').click(); expect(pop.locator('#status')).to_have_text('파일 없이 bibcat에 추가했습니다: 1개', timeout=60_000)
     expect(items).to_have_count(8)
 
-    # pdfcat's page: told which bibcat this adds to (once it's there, when it asks, when it's changed here); another site: told nothing
-    LISTENS = '<html><body><script>window.heard = []; addEventListener("message", (e) => { if (e.source === window && e.data && e.data.source === "bibcat-ext") heard.push(e.data) })</script></body></html>'
-    ctx.route(re.compile(r'https://pdfcat\.ghyeok\.com/.*'), lambda r: r.fulfill(content_type='text/html', body=LISTENS))
-    pdfcat = ctx.new_page(); pdfcat.goto('https://pdfcat.ghyeok.com/')
-    pdfcat.wait_for_function('window.heard.length > 0'); said = pdfcat.evaluate('window.heard[0]')
-    assert said['type'] == 'bibcat' and said['address'] == bibcat and said['version'], said
-    pdfcat.evaluate('window.postMessage({ source: "pdfcat", type: "bibcat?" }, location.origin)'); pdfcat.wait_for_function('window.heard.length > 1')
-    worker.evaluate("chrome.storage.sync.set({ address: 'https://bibcat.example.org/lab' })")
-    pdfcat.wait_for_function('window.heard.some((m) => m.address === "https://bibcat.example.org/lab/")')
-    worker.evaluate(f"chrome.storage.sync.set({{ address: {json.dumps(bibcat)} }})")
-    other = ctx.new_page(); other.route('**/*', lambda r: r.fulfill(content_type='text/html', body=LISTENS)); other.goto(pages + 'elsewhere.html'); other.wait_for_timeout(800)
-    assert other.evaluate('window.heard.length') == 0
-
-    # the family's apps (see .claude/tasks/10_family.md): a page at *.ghyeok.com asks it straight, and is told where bibcat is; told it
+    # the CSW Studio apps (family protocol 1, corecat's answerFamily): a page at *.ghyeok.com asks it straight, and is told where bibcat is; told it
     # doesn't know what it isn't made for. (The test build's ID is fixed by its key: see wxt.config.ts.)
     assert ext == 'mlphbmgdfddbjhepeemiecogbpngaohj', ext
     ASK = 'async ([id, message]) => await new Promise((r) => chrome.runtime.sendMessage(id, message, (said) => r(said ?? String(chrome.runtime.lastError?.message))))'
@@ -146,61 +133,13 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         assert hello == {'app': 'bibcat', 'version': said['version'], 'protocol': 1, 'caps': ['hello']}, hello
     assert far.evaluate('typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.sendMessage'), 'a page elsewhere may talk to it'
 
-    # an app of the family on a server of one's own: linked once in the extension's page (link.html), then asked through the bridge, which
-    # says it's there; another port of it isn't linked. Undone in the settings: no bridge there any more. (*.ghyeok.com: needs no link.)
-    via = """m => new Promise((done) => { const id = Math.random(); addEventListener('message', (e) => { if (e.data?.source === 'csw-family' && e.data.from === 'bibcat' && e.data.id === id) done(e.data.answer) }); postMessage({ source: 'csw-family', to: 'bibcat', id, message: m }, location.origin); setTimeout(() => done(null), 3000) })"""
-    ctx.route(re.compile(r'https://mine\.example(:\d+)?/.*'), lambda r: r.fulfill(content_type='text/html', body='<h1>my cat</h1>'))
-    mine = ctx.new_page(); mine.goto('https://mine.example/'); assert mine.evaluate(via, {'type': 'hello'}) is None  # (not linked yet: no bridge)
-    linker = ctx.new_page(); linker.goto(f'chrome-extension://{ext}/link.html?origin=https://mine.example'); expect(linker.locator('#where')).to_have_text('https://mine.example')
-    with linker.expect_event('close'): linker.locator('#go').click()
-    mine.add_init_script("window.heard = []; addEventListener('message', (e) => e.data?.source === 'csw-family' && e.data.from === 'bibcat' && heard.push(e.data.type ?? 'answer'))")
-    mine.reload(); mine.wait_for_function('heard.includes("here")')
-    said = mine.evaluate(via, {'type': 'hello'}); assert said == {'app': 'bibcat', 'version': said['version'], 'protocol': 1, 'caps': ['hello'], 'address': bibcat}, said
-    assert mine.evaluate(via, {'type': 'add', 'items': []}) == {'ok': False, 'reason': 'unknown'}
-    # (pdfcat's bridge's messages, to it: not answered here)
-    assert mine.evaluate(via.replace("to: 'bibcat'", "to: 'pdfcat'"), {'type': 'hello'}) is None
-    mine.goto('https://mine.example:8443/'); said = mine.evaluate(via, {'type': 'hello'}); assert said == {'ok': False, 'reason': 'origin'}, said
-    # undone in the settings (setup.html: the popup says how many, and opens them)
-    pop = ctx.new_page(); pop.goto(f'chrome-extension://{ext}/popup.html?tab={tab_of(mine.url)}'); pop.locator('summary').click(); expect(pop.locator('#linked-n')).to_have_text('연결된 주소: 1개')
-    with ctx.expect_page() as opened: pop.locator('#manage').click()
-    setup = opened.value; expect(setup).to_have_url(re.compile(r'/setup\.html#linked$'))
-    row = setup.locator('#linked li'); expect(row).to_have_count(1); expect(row).to_contain_text('https://mine.example'); row.get_by_role('button', name=re.compile('해제|Unlink')).click(); expect(setup.locator('#linked .box')).to_be_hidden()
-    mine.goto('https://mine.example/'); assert mine.evaluate(via, {'type': 'hello'}) is None
-    # typed in: one that can't be linked said so; one that can, linked by its origin, the box emptied
-    box, linkit = setup.locator('#linked input'), setup.locator('#linked form button:not(#find)')
-    box.fill('ghyeok'); linkit.click(); expect(setup.locator('#linked .wrong')).to_be_visible()
-    box.fill('https://mine.example/some/page'); linkit.click(); expect(row).to_have_count(1); expect(row).to_contain_text('https://mine.example'); expect(setup.locator('#linked .wrong')).to_be_hidden(); assert box.input_value() == ''
-    # found through it: the apps its computer says it has (/.well-known/csw-studio.json, as apps/server's family.py serves it), first in the list,
-    # to be linked or ignored; *.ghyeok.com's and what's linked already left out; what's ignored isn't found again
-    ctx.route('https://mine.example/.well-known/csw-studio.json', lambda r: r.fulfill(content_type='application/json', headers={'Access-Control-Allow-Origin': '*'}, body=json.dumps({'apps': [
-        {'app': 'pdfcat', 'port': 10001, 'scheme': 'https'}, {'app': 'tabcat', 'address': 'https://other.example'}, {'app': 'pdfcat-web', 'address': 'https://pdfcat.ghyeok.com'}, {'app': 'bibcat', 'address': 'https://mine.example'}]})))
-    setup.locator('#find').click(); expect(row).to_have_count(3); expect(row.first).to_contain_text('pdfcat'); expect(row.nth(1)).to_contain_text('tabcat'); expect(row.nth(2)).to_contain_text('https://mine.example')
-    expect(setup.locator('#linked li[data-found]')).to_have_count(2)
-    row.nth(1).get_by_role('button', name=re.compile('무시|Ignore')).click(); expect(row).to_have_count(2); setup.locator('#find').click(); expect(setup.locator('#find')).to_be_enabled(); setup.wait_for_timeout(300); expect(row).to_have_count(2)
-    assert worker.evaluate('(async () => (await chrome.storage.local.get("ignored")).ignored)()') == ['https://other.example']
-    row.first.get_by_role('button', name=re.compile('^(연결|Link)$')).click(); expect(setup.locator('#linked li[data-found]')).to_have_count(0); expect(row).to_have_count(2)
-    assert worker.evaluate('(async () => (await chrome.storage.local.get("linked")).linked)()') == ['https://mine.example', 'https://mine.example:10001']
-    # nothing more to find: said so a while
-    setup.locator('#find').click(); expect(setup.locator('#linked .note')).to_be_visible()
-    # more than five: five rows high, then it scrolls, with its own bar
-    for port in range(2, 7): box.fill(f'https://mine.example:{port}'); linkit.click(); setup.wait_for_timeout(150)
-    expect(row).to_have_count(7); listed = setup.locator('#linked ul'); setup.wait_for_timeout(400); assert listed.evaluate('e => e.clientHeight') == 5 * 44 and listed.evaluate('e => e.scrollHeight > e.clientHeight')
-    listed.evaluate('e => e.scrollTop = 100'); expect(setup.locator('#linked .thumb')).to_have_attribute('data-shown', 'true')
-    for port in [*range(2, 7), 10001]: setup.locator(f'#linked li[data-key="linked https://mine.example:{port}"]').get_by_role('button').click(); setup.wait_for_timeout(100)
-    expect(row).to_have_count(1); row.get_by_role('button', name=re.compile('해제|Unlink')).click(); expect(setup.locator('#linked .box')).to_be_hidden()
-    # the button's menu, "Find on this network": the settings, open already, finding
-    worker.evaluate('chrome.storage.local.set({ ignored: [] })')
-    setup.evaluate("location.hash = '#find'"); expect(setup.locator('#linked .note')).to_be_visible(); setup.close()
-    mine.goto('https://mine.example/'); assert mine.evaluate(via, {'type': 'hello'}) is None; mine.close()
-    for wrong in ('https://pdfcat.ghyeok.com', 'chrome://settings'):
-        linker = ctx.new_page(); linker.goto(f'chrome-extension://{ext}/link.html?origin={wrong}'); expect(linker.locator('#where')).to_have_text(re.compile('can be linked|연결할 수 있는 주소가 아닙니다')); expect(linker.locator('#go')).to_be_hidden(); linker.close()
-    assert worker.evaluate('(async () => (await chrome.storage.local.get("linked")).linked)()') == []
-    # bibcat's own server, its address saved in the popup: linked with it (the family's apps there may ask where bibcat is)
-    pop = ctx.new_page(); pop.goto(f'chrome-extension://{ext}/popup.html?tab={tab_of(bibcat)}'); pop.locator('summary').click()
-    pop.locator('#address').fill('https://mine.example:8443/lab'); pop.locator('#address').press('Enter'); pop.locator('#address').blur()
-    expect(pop.locator('#linked-n')).to_have_text('연결된 주소: 1개')
-    assert worker.evaluate('(async () => (await chrome.storage.local.get("linked")).linked)()') == ['https://mine.example:8443']
-    worker.evaluate('chrome.storage.local.set({ linked: [] })'); pop.close()
+    # what 0.1 left of linking servers of one's own (its bridge, the addresses linked and ignored): gone as it's updated
+    worker.evaluate("chrome.storage.local.set({ linked: ['https://mine.example'], ignored: ['https://other.example'] })")
+    worker.evaluate("chrome.scripting.registerContentScripts([{ id: 'bridge', js: ['background.js'], matches: ['https://mine.example/*'], persistAcrossSessions: true }])")
+    worker.evaluate('forget1x()')
+    assert worker.evaluate('(async () => (await chrome.scripting.getRegisteredContentScripts()).length)()') == 0
+    assert worker.evaluate('(async () => Object.keys(await chrome.storage.local.get(["linked", "ignored"])))()') == []
+    pop.close()
     worker.evaluate(f"chrome.storage.sync.set({{ address: {json.dumps(bibcat)} }})")
     ctx.close()
 

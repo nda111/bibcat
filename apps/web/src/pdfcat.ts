@@ -1,17 +1,22 @@
 // A reference's PDF opened in pdfcat (pdfcat.ghyeok.com, the CSW Studio family's PDF editor): in a viewer of its own, which asks this page, the
 // one that opened it, for its file (pdfcat's windows.ts: a file handed to a window). Nothing needs to be installed: it's a web page (an
 // installed pdfcat opens it as itself, if the browser's set so).
+import { appOrigin, family, type Peer } from '@corecat/client'
 import { toast } from 'sonner'
 import { t } from './i18n'
 import { fileOf, type Attachment } from './library'
+import { hubOrigin, onConn, startHub, state } from './hub'
 import { fetchFile } from './sync'
 
-export const PDFCAT = 'https://pdfcat.ghyeok.com/'
+/** pdfcat's page: pdfcat.ghyeok.com, or pdfcat at the server's own site this page is at */
+let pdfcatAt = 'https://pdfcat.ghyeok.com/'
+// (asked of the site only where there may be one: hub.ts's hubOrigin says none at localhost itself)
+void hubOrigin().then((h) => (h && !['localhost', '127.0.0.1'].includes(location.hostname) ? appOrigin('pdfcat') : null)).then((at) => { if (at) pdfcatAt = `${at}/` }, () => {})
 
 export function openInPdfcat(a: Attachment) {
-  const id = crypto.randomUUID(), origin = new URL(PDFCAT).origin
+  const id = crypto.randomUUID(), origin = new URL(pdfcatAt).origin
   // (opened at once, as it was asked for: the file's had meanwhile, from here or the server)
-  const viewer = window.open(`${PDFCAT}#view/${id}`, '_blank')
+  const viewer = window.open(`${pdfcatAt}#view/${id}`, '_blank')
   if (!viewer) return void toast.error(t('pdfcatBlocked'))
   const blob = fileOf(a, fetchFile)
   const answer = async (e: MessageEvent<{ type?: string; id?: string }>) => {
@@ -27,66 +32,29 @@ export function openInPdfcat(a: Attachment) {
   window.addEventListener('message', answer)
 }
 
-// pdfcat's extension, if it's installed (the CSW Studio family's protocol: see .claude/tasks/10_family.md and 11_family_private.md). At the family's
-// own addresses (*.ghyeok.com) it's asked by a message; at an address of one's own (a server of one's own), through the bridge it puts in
-// the pages of an address the user has linked with it (in its link.html, once), which hands on the same messages. Either way it may open a
-// paper's PDF from where it's published, as the user (signed in there). Not linked yet, only whether it's there can be known (hello.json).
-export const PDFCAT_EXTENSION = 'bpbdkmakflggdmadmhpgodbfncgbfacb' // (the store's; another, one built to be tried: bibcat:ext-id:pdfcat)
-const extensionId = () => { try { return localStorage.getItem('bibcat:ext-id:pdfcat') || PDFCAT_EXTENSION } catch { return PDFCAT_EXTENSION } }
-type Runtime = { sendMessage?: (id: string, message: unknown, answer: (said: unknown) => void) => void; lastError?: unknown }
-const runtime = () => (globalThis as { chrome?: { runtime?: Runtime } }).chrome?.runtime
-// (where its manifest lets a page talk to it: the family's, and this computer while bibcat's made)
-const isFamily = () => (location.protocol === 'https:' && /(^|\.)ghyeok\.com$/.test(location.hostname)) || (import.meta.env.DEV && location.hostname === 'localhost')
-
-/** Said to pdfcat's extension (straight, or through its bridge); its answer, or null (none there, none to talk to, or no answer soon) */
-export function askPdfcat(message: Record<string, unknown>, wait = 1500) {
-  return new Promise<Record<string, unknown> | null>((resolve) => {
-    let late = 0
-    const said = (answer: unknown) => { clearTimeout(late); removeEventListener('message', heard); resolve(answer && typeof answer === 'object' ? (answer as Record<string, unknown>) : null) }
-    const heard = (e: MessageEvent<{ source?: string; from?: string; id?: string; answer?: unknown }>) => { if (e.source === window && e.origin === location.origin && e.data?.source === 'csw-family' && e.data.from === 'pdfcat' && e.data.id === id) said(e.data.answer) }
-    const id = crypto.randomUUID()
-    late = window.setTimeout(() => said(null), wait)
-    if (isFamily()) {
-      const send = runtime()?.sendMessage
-      if (!send) return said(null)
-      // (its error read, as it's expected: else the browser complains of it)
-      try { send(extensionId(), message, (answer) => { void runtime()?.lastError; said(answer) }) } catch { said(null) }
-      return
-    }
-    addEventListener('message', heard)
-    postMessage({ source: 'csw-family', to: 'pdfcat', id, message }, location.origin)
-  })
+// pdfcat, asked to open a paper from where it's published (corecat's family: through the user's server, a pdfcat tab open here, or
+// pdfcat's extension, which reads the paper as the user, signed in there). Found ahead, and again as the connection changes.
+let peer: Promise<Peer | null> = Promise.resolve(null)
+const seenPeers = new Set<() => void>()
+let found: Peer | null = null
+// (no hub here (localhost itself, web only): not asked, as family.find would put in one of its own choosing)
+const look = () => {
+  peer = startHub().then((c) => (c.hub.hub ? family.find('pdfcat') : null)).then((p) => (p && (!p.caps || p.caps.includes('open')) ? p : null), () => null)
+  void peer.then((p) => { found = p; seenPeers.forEach((f) => f()) })
 }
-
-/** What the extension said of itself; `talks`: it can be asked things from here (else it's there, but this address isn't linked with it) */
-export type PdfcatExtension = { version: string; caps: string[]; talks: boolean }
-let known: Promise<PdfcatExtension | null> | undefined
-/** pdfcat's extension, if it's there (asked once) */
-export const pdfcatExtension = () => (known ??= (async () => {
-  const of = (hello: Record<string, unknown> | null, talks: boolean) => (hello?.app === 'pdfcat' ? { version: String(hello.version ?? ''), caps: Array.isArray(hello.caps) ? hello.caps.map(String) : [], talks } : null)
-  const said = of(await askPdfcat({ type: 'hello' }), true)
-  if (said || isFamily()) return said
-  return of(await fetch(`chrome-extension://${extensionId()}/hello.json`).then((r) => (r.ok ? r.json() : null), () => null).catch(() => null) as Record<string, unknown> | null, false)
-})())
-
-/** This address linked with pdfcat's extension: in its own page, where the user allows it; used from here once this page is loaded again
- * (its bridge is put in this site's pages as they're loaded) */
-export function linkPdfcat() {
-  const page = window.open(`chrome-extension://${extensionId()}/link.html?origin=${encodeURIComponent(location.origin)}`, '_blank')
-  if (!page) return void toast.error(t('pdfcatBlocked'))
-  const shut = window.setInterval(() => {
-    if (!page.closed) return
-    clearInterval(shut)
-    toast(t('pdfcatLinked'), { action: { label: t('reload'), onClick: () => location.reload() } })
-  }, 500)
-}
+let seen = ''
+const conn = () => { const { hub } = state(); return `${hub.hub} ${hub.server ?? ''} ${hub.user?.id ?? ''}` }
+if (typeof window !== 'undefined') { look(); onConn(() => { const s = conn(); if (s !== seen) { seen = s; look() } }) }
+/** pdfcat can be asked to open a paper from here (now): told as that changes */
+export const pdfcatOpens = () => !!found
+export const onPdfcat = (fn: () => void) => { seenPeers.add(fn); return () => void seenPeers.delete(fn) }
 
 /** Where a reference is published, for one with no PDF of its own: its address, or its DOI's */
 export const paperAt = (csl: { URL?: string; DOI?: string }) => (/^https?:\/\//i.test(csl.URL ?? '') ? csl.URL! : csl.DOI ? `https://doi.org/${csl.DOI}` : undefined)
-/** A paper opened in pdfcat from where it's published, by the extension (as the user, signed in there); where it may not read that site
- * yet (it can't ask, as nothing was clicked there) or says nothing, the address is opened instead, in a tab (pdfcat's then, if it's set
- * to open PDFs) */
+/** A paper opened in pdfcat from where it's published (as the user, signed in there); where pdfcat can't (its extension may not read
+ * that site yet) or says nothing, the address is opened instead, in a tab (pdfcat's then, if it's set to open PDFs) */
 export async function openPaperInPdfcat(url: string) {
-  const said = await askPdfcat({ type: 'open', url, mode: 'view' }, 3000)
+  const p = await peer
+  const said = await p?.ask('open', { url, mode: 'view' }).catch(() => null) as { ok?: boolean } | null | undefined
   if (said?.ok !== true) window.open(url, '_blank', 'noopener')
 }

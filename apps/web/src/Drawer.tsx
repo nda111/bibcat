@@ -1,10 +1,10 @@
-import { Button } from '@bibcat/ui/components/button'
+import { Button } from '@corecat/ui/components/button'
 import { cn } from 'cn'
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { t } from './i18n'
 import { Logo } from './icons'
-import { still } from '@bibcat/ui/lib/press'
+import { still } from '@corecat/ui/lib/press'
 
 /** How wide it is: most of a phone's width, with some of what's under it still seen */
 const widthNow = () => Math.round(Math.min(320, window.innerWidth - 48))

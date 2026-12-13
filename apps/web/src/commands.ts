@@ -1,8 +1,8 @@
 // What can be done, each with its key: the same in every menu, and pressed without one (as pdfcat's: N new, Ctrl+O to open, P to export,
 // F2 to rename, Delete or D to throw away, Ctrl+Z to undo)
-import type { MenuItem } from '@bibcat/ui/components/action-menu'
-import { isKey, type Key } from '@bibcat/ui/lib/keys'
-import { CheckCheck, ShieldCheck, Copy, Download, FileUp, FolderMinus, FolderPlus, Pencil, Plus, Quote, Redo2, RotateCcw, SquareArrowOutUpRight, Trash2, Undo2 } from 'lucide-react'
+import type { MenuItem } from '@corecat/ui/components/action-menu'
+import { isKey, type Key } from '@corecat/ui/lib/keys'
+import { CheckCheck, ShieldCheck, Copy, Download, FileUp, FolderMinus, FolderPlus, LogOut, Pencil, Plus, Quote, Redo2, RotateCcw, Send, SquareArrowOutUpRight, Trash2, Undo2, UserPlus } from 'lucide-react'
 import { PdfcatMark } from './icons'
 import type { ComponentType } from 'react'
 import { t, type TextKey } from './i18n'
@@ -25,7 +25,9 @@ export const COMMANDS = {
   newCollection: { label: 'collectionNew', icon: FolderPlus, shortcut: 'Shift+N', key: { key: 'n', shift: true } },
   deleteCollection: { label: 'collectionDelete', icon: Trash2, shortcut: 'D', key: { key: 'd' }, destructive: true },
   openPdfcat: { label: 'openInPdfcat', icon: PdfcatMark, shortcut: 'Shift+Enter', key: { key: 'enter', shift: true } },
-  linkPdfcat: { label: 'linkPdfcat', icon: PdfcatMark },
+  send: { label: 'sendTo', icon: Send, shortcut: 'S', key: { key: 's' } },
+  share: { label: 'shareCollection', icon: UserPlus },
+  leaveShare: { label: 'shareLeave', icon: LogOut, destructive: true },
   verify: { label: 'verify', icon: ShieldCheck, shortcut: 'V', key: { key: 'v' } },
   deleteTag: { label: 'tagDelete', icon: Trash2, shortcut: 'D', key: { key: 'd' }, destructive: true },
   restoreAll: { label: 'restoreAll', icon: RotateCcw, shortcut: 'Shift+R', key: { key: 'r', shift: true } },

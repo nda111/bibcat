@@ -1,122 +1,69 @@
-# Releasing (as tabcat's): push a tag, and this does the rest.
-#
-#   extension-v0.2.0   the extension: its two zips (tools/release.py); a GitHub release, made the latest, with the zip to install by hand
-#                      (the store's zip is kept as this run's artifact, to upload to the Chrome Web Store when there's room there)
-#   server-v0.2.0      the server: its wheel on a GitHub release (not made the latest: that stays the extension's)
-#
-# Each release's notes are docs/releases/<tag>.md. Run by hand (Actions → Release → Run workflow), it builds and tests the code of the
-# branch or tag picked there, named as the tag given, and publishes nothing unless `publish` is ticked (and then only from that tag).
 name: Release
 
+# bibcat's release files: the extension's store zip and the server plugin's wheel (bibcat-server, with bibcat's build in it, for a
+# server's own site). Run by hand: built and tested only (publish left off). A vX.Y.Z tag pushed: both on the tag's GitHub release, its
+# notes the version's section of CHANGELOG.md. hubcat bundles the plugin: after a release, write hubcat a task to move its bibcat-server
+# pin. corecat comes from its release files (the URLs in package.json and pyproject.toml).
 on:
   push:
-    tags: ['extension-v*', 'server-v*']
+    tags: ['v*']
   workflow_dispatch:
     inputs:
-      tag:
-        description: 'Tag to build (extension-v0.2.0, server-v0.2.0)'
-        required: true
       publish:
-        description: 'Publish it (a release); else only build and test'
+        description: 'Publish (the files on the tag release)'
         type: boolean
         default: false
 
 permissions:
   contents: write
 
-concurrency:
-  group: release-${{ github.event.inputs.tag || github.ref_name }}
-
-env:
-  TAG: ${{ github.event.inputs.tag || github.ref_name }}
-  PUBLISH: ${{ github.event_name == 'push' || github.event.inputs.publish == 'true' }}
-
 jobs:
-  extension:
-    name: Extension
-    if: startsWith(github.event.inputs.tag || github.ref_name, 'extension-v')
-    runs-on: ubuntu-24.04   # (Playwright's browser's system packages: not all of them in 26.04's yet)
+  release:
+    runs-on: ubuntu-latest
+    env:
+      PUBLISH: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.publish == true }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}   # (the tag pushed; run by hand: the branch or tag picked to run it from)
-      - id: check
-        name: The tag, the version the code says, and its notes
-        run: |
-          case "$TAG" in extension-v*) ;; *) echo "::error::$TAG: not extension-v…"; exit 1 ;; esac
-          have=$(python3 -c "import json; print(json.load(open('apps/extension/package.json'))['version'])")
-          want="${TAG#extension-v}"
-          [ "$have" = "$want" ] || { echo "::error::$TAG, but apps/extension/package.json says $have"; exit 1; }
-          [ -s "docs/releases/$TAG.md" ] || { echo "::error::no notes: docs/releases/$TAG.md"; exit 1; }
-          echo "version=$want" >> "$GITHUB_OUTPUT"
+      - uses: astral-sh/setup-uv@v6
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: npm ci
-      - run: npm run typecheck
-      - name: Test (the extension, in Chromium, against the app)
-        run: |
-          npm run build -w @bibcat/web
-          npm run build:test -w @bibcat/extension
-          python -m pip install --disable-pip-version-check playwright
-          python -m playwright install --with-deps chromium
-          python tests/run.py extension family
-      - name: Build
-        run: python tools/release.py extension --out out
-      - name: The store's zip, to upload by hand
-        uses: actions/upload-artifact@v4
-        with:
-          name: extension-v${{ steps.check.outputs.version }}-store
-          path: out/extension-v${{ steps.check.outputs.version }}-store.zip
-      - name: Release (the latest)
-        if: env.PUBLISH == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "$TAG" "out/extension-v${{ steps.check.outputs.version }}.zip" \
-            --verify-tag --title "$TAG" --notes-file "docs/releases/$TAG.md" --latest
-
-  server:
-    name: Server
-    if: startsWith(github.event.inputs.tag || github.ref_name, 'server-v')
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}   # (the tag pushed; run by hand: the branch or tag picked to run it from)
-      - id: check
-        name: The tag, the version the code says, and its notes
-        run: |
-          have=$(python3 -c "import tomllib; print(tomllib.load(open('apps/server/pyproject.toml', 'rb'))['project']['version'])")
-          init=$(python3 -c "import re; print(re.search(r\"__version__ = '([^']+)'\", open('apps/server/bibcat_server/__init__.py').read())[1])")
-          [ "$init" = "$have" ] || { echo "::error::apps/server/bibcat_server/__init__.py says $init, pyproject.toml $have"; exit 1; }
-          want="${TAG#server-v}"
-          [ "$have" = "$want" ] || { echo "::error::$TAG, but the server is version $have"; exit 1; }
-          [ -s "docs/releases/$TAG.md" ] || { echo "::error::no notes: docs/releases/$TAG.md"; exit 1; }
-          echo "version=$want" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Test (the server's API, with the app it serves)
+      - name: Install
         run: |
           npm ci
-          npm run build -w @bibcat/web
-          python -m pip install --disable-pip-version-check ./apps/server httpx
-          python apps/server/tests/test_api.py
-      - name: Build the wheel
-        run: python tools/release.py server --out out
-      - name: Release (not the latest)
-        if: env.PUBLISH == 'true'
+          uv sync --frozen
+      - name: Version (the repository's package.json)
+        id: version
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: The tag is the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: test "v${{ steps.version.outputs.version }}" = "$GITHUB_REF_NAME"
+      - run: npm run typecheck
+      - name: bibcat, built (for the plugin's wheel)
+        run: npm run build -w @bibcat/web
+      - name: The extension's store zip
+        run: npm run zip -w @bibcat/extension
+      - name: The plugin, in a CSW Studio server
+        run: uv run --frozen python tests/test_plugin.py
+      - name: The plugin's wheel
+        run: uv build --wheel apps/plugin -o dist
+      - name: The release's notes (CHANGELOG.md's section for this version)
+        run: |
+          v='${{ steps.version.outputs.version }}'
+          awk -v v="$v" '$0 ~ "^## "v"( |$)" {on=1; next} /^## / && on {exit} on' CHANGELOG.md > notes.md
+          test -s notes.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bibcat-${{ steps.version.outputs.version }}
+          path: |
+            apps/extension/.output/*-chrome.zip
+            dist/*.whl
+            notes.md
+      - name: On the tag's release
+        if: env.PUBLISH == 'true' && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$TAG" out/bibcat_server-*.whl \
-            --verify-tag --title "$TAG" --notes-file "docs/releases/$TAG.md" --latest=false
+          gh release upload "${GITHUB_REF_NAME}" apps/extension/.output/*-chrome.zip dist/*.whl --clobber \
+            || gh release create "${GITHUB_REF_NAME}" apps/extension/.output/*-chrome.zip dist/*.whl --title "bibcat ${GITHUB_REF_NAME}" --notes-file notes.md

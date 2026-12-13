@@ -1,8 +1,8 @@
-import { Button } from '@bibcat/ui/components/button'
-import { Select } from '@bibcat/ui/components/select'
+import { Button } from '@corecat/ui/components/button'
+import { Select } from '@corecat/ui/components/select'
 import { openInPdfcat } from './pdfcat'
 import { PdfcatMark } from './icons'
-import { transitions } from '@bibcat/ui/motion'
+import { transitions } from '@corecat/ui/motion'
 import { cn } from 'cn'
 import { Check, ExternalLink, File, FileText, FolderPlus, Paperclip, Quote, RotateCcw, Trash2, X } from 'lucide-react'
 import { AnimatePresence, motion, useIsPresent } from 'motion/react'
@@ -58,7 +58,7 @@ function Field({ id, name, label, value, commit, long, rows, className }: { id: 
     onChange: (e: { currentTarget: { value: string } }) => { const v = e.currentTarget.value; setText(v); typing.current = true; clearTimeout(timer.current); timer.current = window.setTimeout(() => { if (v.trim() !== value) commit(v.trim()) }, 350) },
     onBlur: () => done(text),
     onKeyDown: (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => { if (e.key === 'Enter' && !long) e.currentTarget.blur(); if (e.key === 'Escape') { setText(value); typing.current = false; clearTimeout(timer.current); e.currentTarget.blur() } },
-    className: 'bg-card focus-visible:border-primary/60 focus-visible:ring-primary/20 min-w-0 resize-y rounded-md border px-2.5 py-1.5 text-sm outline-none transition-[border-color,box-shadow] focus-visible:ring-3',
+    className: 'bg-card min-w-0 resize-y rounded-md border px-2.5 py-1.5 text-sm outline-none transition-[border-color,box-shadow]',
   }
   return (
     <label key={id} className={cn('flex flex-col gap-1', className)}>

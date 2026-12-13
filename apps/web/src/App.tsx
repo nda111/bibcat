@@ -1,14 +1,14 @@
-import type { MenuItem } from '@bibcat/ui/components/action-menu'
-import { Button } from '@bibcat/ui/components/button'
-import { ButtonMenu } from '@bibcat/ui/components/button-menu'
-import { ChangingText } from '@bibcat/ui/components/changing-text'
-import { ScrollArea } from '@bibcat/ui/components/scroll-area'
-import { SidePanel } from '@bibcat/ui/components/side-panel'
-import { Spinner } from '@bibcat/ui/components/spinner'
-import { Toaster } from '@bibcat/ui/components/toaster'
-import { Tooltips } from '@bibcat/ui/components/tooltips'
-import { isTyping } from '@bibcat/ui/lib/keys'
-import { transitions } from '@bibcat/ui/motion'
+import type { MenuItem } from '@corecat/ui/components/action-menu'
+import { Button } from '@corecat/ui/components/button'
+import { ButtonMenu } from '@corecat/ui/components/button-menu'
+import { ChangingText } from '@corecat/ui/components/changing-text'
+import { ScrollArea } from '@corecat/ui/components/scroll-area'
+import { SidePanel } from '@corecat/ui/components/side-panel'
+import { Spinner } from '@corecat/ui/components/spinner'
+import { Toaster } from '@corecat/ui/components/toaster'
+import { Tooltips } from '@corecat/ui/components/tooltips'
+import { isTyping } from '@corecat/ui/lib/keys'
+import { transitions } from '@corecat/ui/motion'
 import { cn } from 'cn'
 import { ArrowLeft, ListFilter, Menu, MoreHorizontal, Plus, Redo2, Search, Trash2, Undo2, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
@@ -19,13 +19,17 @@ import { OnlineSection } from './online'
 import { COMMANDS, item, pressed } from './commands'
 import { useCompact } from './compact'
 import { attach, Details, DetailsWidth, openFile } from './Details'
-import { linkPdfcat, openInPdfcat, openPaperInPdfcat, paperAt, pdfcatExtension, type PdfcatExtension } from './pdfcat'
+import { onPdfcat, openInPdfcat, openPaperInPdfcat, paperAt, pdfcatOpens } from './pdfcat'
 import { AddDialog, CiteDialog, Confirm, copyCitation, ExportDialog, ImportDialog, importChosen, type Importing } from './dialogs'
 import type { Drop } from './drag'
 import { Drawer } from './Drawer'
 import { read } from './formats'
 import { takeHanded } from './handed'
-import { OfferedDialog } from './Offered'
+import { answerAdd, OfferedDialog } from './Offered'
+import { SendDialog } from './SendDialog'
+import { ShareHead, SharingDialogs, startSharing, useSharing } from './Sharing'
+import { ConfirmHost } from './Confirm'
+import { state as connState } from './hub'
 import { t, useLang } from './i18n'
 import { Logo } from './icons'
 import { FadeText } from './FadeText'
@@ -80,7 +84,7 @@ function SearchBox({ query, onQuery, field, onOpen, onEnter }: { query: string; 
       ref={box} data-search={wide ? 'open' : 'closed'} data-settle={settle || undefined}
       onClick={() => { setOpen(true); requestAnimationFrame(() => field.current?.focus()) }}
       onTransitionEnd={(e) => { if (e.propertyName === 'width' && e.target === box.current && !wide) setSettle(true) }} onAnimationEnd={() => setSettle(false)}
-      className={cn('search-box bg-card ml-auto flex h-8 shrink-0 cursor-text items-center overflow-hidden rounded-full border', wide ? 'focus-within:border-primary/60 focus-within:ring-primary/20 focus-within:ring-3' : 'hover:bg-accent/60 cursor-pointer border-transparent bg-transparent')}
+      className={cn('search-box bg-card ml-auto flex h-8 shrink-0 cursor-text items-center overflow-hidden rounded-full border', wide ? '' : 'hover:bg-accent/60 cursor-pointer border-transparent bg-transparent')}
       title={wide ? undefined : `${t('search')} (Ctrl+F)`}
     >
       <Search className="text-muted-foreground mx-[8px] size-4 shrink-0" />
@@ -111,7 +115,7 @@ function Heading({ title, count, collection, renaming, onRenaming }: { title: st
             <motion.input
               key="field" autoFocus value={text} onChange={(e) => setText(e.currentTarget.value)} aria-label={t('rename')} size={1}
               initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={transitions.fast}
-              onFocus={(e) => { e.currentTarget.select(); if (!since.current) since.current = performance.now() }}
+              onFocus={(e) => { const el = e.currentTarget; el.select(); requestAnimationFrame(() => el.select()); if (!since.current) since.current = performance.now() }} // (picked again a frame on: the name's put in just after it's focused)
               // (the focus taken from it just as it came, by something else on its way out (made inert as it goes), with nowhere else to go: back)
               onBlur={(e) => { const field = e.currentTarget; if (since.current < 0) return; if (!e.relatedTarget && performance.now() - since.current < 400) return void requestAnimationFrame(() => { if (field.isConnected) { field.focus(); field.select() } }); done(text.trim()) }}
               onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') { since.current = -1; e.currentTarget.blur(); done(text.trim()) } if (e.key === 'Escape') { since.current = -1; e.currentTarget.blur(); setText(collection!.name); onRenaming(false) } }}
@@ -127,6 +131,8 @@ function Heading({ title, count, collection, renaming, onRenaming }: { title: st
         </AnimatePresence>
       </span>
       <motion.span layout="position" transition={{ layout: SPRING }} className="text-muted-foreground shrink-0 text-sm font-normal tabular-nums"><ChangingText keeps="digits" text={String(count)} /></motion.span>
+      {/* (a shared collection: who's in it, and what this account may do in it, as tabcat's workspace heading has them) */}
+      {collection && <ShareHead collection={collection} />}
     </h1>
   )
 }
@@ -154,7 +160,7 @@ export function App() {
   }, [query])
   const [sort, setSort] = useKept<string>('order', 'num up')
   const [picked, setPicked] = useState<Set<string>>(new Set()), [focus, setFocus] = useState<string | null>(null)
-  const [asking, setAsking] = useState<null | { what: 'add'; to: Section } | { what: 'cite'; ids: string[] } | { what: 'export'; ids: string[]; name: string } | { what: 'search' } | { what: 'tidy' } | { what: 'verify' } | { what: 'emptyTrash' }>(null)
+  const [asking, setAsking] = useState<null | { what: 'add'; to: Section } | { what: 'cite'; ids: string[] } | { what: 'export'; ids: string[]; name: string } | { what: 'search' } | { what: 'tidy' } | { what: 'verify' } | { what: 'emptyTrash' } | { what: 'send'; ids: string[] }>(null)
   const [importing, setImporting] = useState<(Importing & { also: Partial<Item> }) | null>(null)
   const take = (files: File[], also: Partial<Item>) => void addFiles(files, also).then(({ added, importing }) => { if (added.length) show(added); if (importing) setImporting({ ...importing, also }) })
   const [searching, setSearching] = useState(false)
@@ -168,7 +174,8 @@ export function App() {
   const picker = useRef<HTMLInputElement>(null), search = useRef<HTMLInputElement>(null), importTo = useRef<Section>(section), fresh = useRef<string | null>(null)
   useEffect(() => {
     let stop = () => {}
-    void load().then(() => { stop = takeHanded(() => {}); return startSync() })
+    // (the library first; then followed through the hub (sync.ts), and other apps answered (`add`: Offered.tsx))
+    void load().then(() => { stop = takeHanded(() => {}); answerAdd(); return startSync() }).then(() => { startSharing() })
     return () => stop()
   }, [])
 
@@ -183,8 +190,9 @@ export function App() {
   // (in a collection, those in it: as folders, above its references)
   const collection = section.kind === 'collection' && !advanced ? library.collections.get(section.id) ?? null : null
   const folders = collection && !words.length ? [...library.collections.values()].filter((c) => c.parent === collection.id).sort(byRank).map((c) => ({ collection: c, count: all.filter((i) => !i.trashed && i.collections.includes(c.id)).length })) : []
-  const [pdfcatExt, setPdfcatExt] = useState<PdfcatExtension | null>(null)
-  useEffect(() => void pdfcatExtension().then(setPdfcatExt), [])
+  const sharing = useSharing(), sharingNow = () => !!connState().hub.server && !!connState().hub.user
+  const [pdfcatOpen, setPdfcatOpen] = useState(pdfcatOpens)
+  useEffect(() => onPdfcat(() => setPdfcatOpen(pdfcatOpens())), [])
   const one = focus && picked.size === 1 && picked.has(focus) ? library.items.get(focus) : undefined
   const title = advanced ? t('advancedSearch') : section.kind === 'all' ? t('all') : section.kind === 'unfiled' ? t('unfiled') : section.kind === 'trash' ? t('trash') : section.kind === 'tag' ? `#${section.tag}` : collection?.name ?? ''
   /** one of one's own, shown: where it is, if it isn't in what's shown */
@@ -251,21 +259,21 @@ export function App() {
     toast.success(t('filedInto', { n: String(ids.length), name: library.collections.get(on.id)?.name ?? '' }))
   }
 
-  // In pdfcat: its PDF, handed to pdfcat's page; with none, where it's published, by pdfcat's extension where it's there and can be asked
+  // In pdfcat: its PDF, handed to pdfcat's page; with none, where it's published, by pdfcat where it can be asked (pdfcat.ts)
   const pdfcatOf = (it: Item) => {
     const pdf = it.files.find((f) => /\.pdf$/i.test(f.name)), url = paperAt(it.csl)
     if (pdf) return () => openInPdfcat(pdf)
-    if (url && pdfcatExt?.talks && pdfcatExt.caps.includes('open')) return () => void openPaperInPdfcat(url)
+    if (url && pdfcatOpen) return () => void openPaperInPdfcat(url)
   }
-  // (pdfcat's extension there, but this address, one of one's own, not linked with it yet: offered where it would be used)
-  const pdfcatLinkable = (it: Item) => !pdfcatOf(it) && !!paperAt(it.csl) && pdfcatExt?.talks === false
   const itemsOf = (ids: Iterable<string>) => [...ids].map((id) => library.items.get(id)).filter((i): i is Item => !!i)
   const menu = (ids: Set<string>): MenuItem[][] => {
     const items = itemsOf(ids), some = items.length > 0, file = items.length === 1 ? items[0]!.files[0] : undefined, inPdfcat = items.length === 1 ? pdfcatOf(items[0]!) : undefined
     const everyone = [item('selectAll', shown.length ? () => setPicked(new Set(shown.map((i) => i.id))) : undefined)]
     if (section.kind === 'trash' && !advanced) return [[item('restore', some ? () => restore(ids) : undefined)], everyone, [item('erase', some ? () => erase(ids) : undefined)]]
     return [
-      [item('cite', some ? () => setAsking({ what: 'cite', ids: [...ids] }) : undefined), item('copyCitation', some ? () => void copyCitation(items) : undefined), item('open', file && (() => void openFile(file))), ...(inPdfcat ? [item('openPdfcat', inPdfcat)] : items.length === 1 && pdfcatLinkable(items[0]!) ? [item('linkPdfcat', linkPdfcat)] : [])], // (only where there's a PDF to open: else not there at all)
+      [item('cite', some ? () => setAsking({ what: 'cite', ids: [...ids] }) : undefined), item('copyCitation', some ? () => void copyCitation(items) : undefined), item('open', file && (() => void openFile(file))), ...(inPdfcat ? [item('openPdfcat', inPdfcat)] : [])], // (only where there's a PDF to open: else not there at all)
+      // (to another account's mailbox: connected only)
+      sharing ? [item('send', some ? () => setAsking({ what: 'send', ids: [...ids] }) : undefined)] : [],
       [item('export', some ? () => act.export(items, title) : undefined), item('verify', some ? () => act.verify(items, items.length === 1 ? String(items[0]!.csl.title ?? '') : title) : undefined, items.length === 1 ? t('verifyOne') : undefined), ...everyone],
       collection ? [item('outOfCollection', some ? () => changeItems(ids, (i) => ({ collections: i.collections.filter((c) => c !== collection.id) })) : undefined)] : [],
       [item('trash', some ? () => { trash(ids); setPicked(new Set()) } : undefined)],
@@ -292,6 +300,7 @@ export function App() {
       if (pressed(e, 'selectAll')) run(() => setPicked(new Set(shown.map((i) => i.id))))
       else if (pressed(e, 'copyCitation') && items.length) run(() => void copyCitation(items))
       else if (pressed(e, 'cite') && items.length) run(() => setAsking({ what: 'cite', ids }))
+      else if (pressed(e, 'send') && items.length && sharingNow()) run(() => setAsking({ what: 'send', ids }))
       else if (pressed(e, 'add') && !trashView) run(() => setAsking({ what: 'add', to: section }))
       else if (pressed(e, 'newCollection')) run(() => { const made = addCollection(t('collectionUntitled'), collection?.id ?? null); go({ kind: 'collection', id: made.id }); setRenaming(true) })
       else if (pressed(e, 'import') && !trashView) run(() => act.import(section))
@@ -348,7 +357,7 @@ export function App() {
       )}
     </motion.div>
   )
-  const asked = asking && (asking.what === 'cite' || asking.what === 'export') ? itemsOf(asking.ids) : null
+  const asked = asking && (asking.what === 'cite' || asking.what === 'export' || asking.what === 'send') ? itemsOf(asking.ids) : null
   const inTrash = section.kind === 'trash' && !advanced
   const sidebar = (picked?: () => void) => <Sidebar section={advanced ? { kind: 'all' } : section} onSection={go} onPicked={picked} act={act} />
   const step = (what: 'undo' | 'redo') => (
@@ -373,7 +382,7 @@ export function App() {
           <motion.button
             type="button" layout data-main-action={inTrash ? 'empty' : 'add'} transition={{ layout: SPRING }} title={inTrash ? undefined : `${t('add')} (N)`}
             disabled={inTrash && !inSection.length} onClick={() => inTrash ? setAsking({ what: 'emptyTrash' }) : setAsking({ what: 'add', to: section })}
-            className={cn('focus-visible:ring-ring/50 ml-1 flex h-8 shrink-0 items-center gap-1.5 overflow-hidden rounded-md px-3 text-sm font-medium whitespace-nowrap transition-[background-color,color,border-color,opacity] duration-300 outline-none focus-visible:ring-3 disabled:opacity-50',
+            className={cn(' ml-1 flex h-8 shrink-0 items-center gap-1.5 overflow-hidden rounded-md px-3 text-sm font-medium whitespace-nowrap transition-[background-color,color,border-color,opacity] duration-300 outline-none disabled:opacity-50',
               inTrash ? 'text-destructive hover:bg-destructive/10 border-destructive/40 border bg-transparent' : 'bg-action text-primary-foreground hover:bg-action-hover border border-transparent shadow-xs')}
           >
             <AnimatePresence mode="popLayout" initial={false}>
@@ -428,6 +437,9 @@ export function App() {
       <Confirm open={asking?.what === 'emptyTrash'} title={t('emptyTrashTitle', { n: String(inSection.length) })} text={t('emptyTrashText')} action={t('emptyTrash')} onYes={() => erase(inSection.map((i) => i.id))} onClose={() => setAsking(null)} />
       <TidyDialog open={asking?.what === 'tidy'} onClose={() => setAsking(null)} />
       <OfferedDialog />
+      <SendDialog items={asking?.what === 'send' ? asked : null} onClose={() => setAsking(null)} />
+      <SharingDialogs />
+      <ConfirmHost />
       <VerifyDialog open={asking?.what === 'verify'} onClose={() => { setAsking(null); forgetCheck() }} onShow={(id) => { if (!inSection.some((i) => i.id === id)) go({ kind: 'all' }); setPicked(new Set([id])); setFocus(id) }} />
       <Toaster />
       <Tooltips />

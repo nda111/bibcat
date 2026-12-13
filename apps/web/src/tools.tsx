@@ -1,18 +1,19 @@
 // The tools at the foot of the side: searching by field (words or a regular expression, years, kinds, tags, what's attached), its
 // results shown or exported; and tidying up, references that are there twice found and made one.
-import { Button } from '@bibcat/ui/components/button'
-import { Checkbox } from '@bibcat/ui/components/checkbox'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@bibcat/ui/components/dialog'
-import { ScrollArea } from '@bibcat/ui/components/scroll-area'
-import { Select } from '@bibcat/ui/components/select'
-import { transitions } from '@bibcat/ui/motion'
+import { Button } from '@corecat/ui/components/button'
+import { Checkbox } from '@corecat/ui/components/checkbox'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@corecat/ui/components/dialog'
+import { ScrollArea } from '@corecat/ui/components/scroll-area'
+import { Select } from '@corecat/ui/components/select'
+import { transitions } from '@corecat/ui/motion'
 import { cn } from 'cn'
 import { CalendarRange, ChevronRight, Download, Folder, Hash, ListFilter, Merge, Paperclip, Plus, Shapes, X } from 'lucide-react'
-import { ButtonMenu } from '@bibcat/ui/components/button-menu'
+import { ButtonMenu } from '@corecat/ui/components/button-menu'
 import { AnimatePresence, motion } from 'motion/react'
 import { useMemo, useState } from 'react'
 import { TYPES } from './Details'
 import { t, type TextKey } from './i18n'
+import { roleOf } from './shares'
 import { authorsOf, byRank, changeItems, nameOf, rankOf, trash, useLibrary, yearOf, type Item } from './library'
 
 // ---- searching by field
@@ -62,7 +63,7 @@ export function SearchDialog({ open, query, onClose, onShow, onExport }: { open:
     return out
   }, [library])
   const label = (text: string, field: React.ReactNode, className?: string) => <label className={cn('flex min-w-0 flex-col gap-1', className)}><span className="text-muted-foreground text-xs">{text}</span>{field}</label>
-  const input = 'bg-card focus-visible:border-primary/60 focus-visible:ring-primary/20 h-9 min-w-0 rounded-md border px-2.5 text-sm outline-none focus-visible:ring-3'
+  const input = 'bg-card h-9 min-w-0 rounded-md border px-2.5 text-sm outline-none'
   const pick = 'h-9 w-full justify-between px-2.5 text-sm font-normal'
   const cond = (c: Cond) => {
     if (c.kind === 'year') return <div className="grid flex-1 grid-cols-2 gap-2"><input inputMode="numeric" placeholder={t('yearFrom')} value={c.from} onChange={(e) => setCond(c.id, { from: e.currentTarget.value.replace(/\D/g, '').slice(0, 4) })} aria-label={t('yearFrom')} className={input} /><input inputMode="numeric" placeholder={t('yearTo')} value={c.to} onChange={(e) => setCond(c.id, { to: e.currentTarget.value.replace(/\D/g, '').slice(0, 4) })} aria-label={t('yearTo')} className={input} /></div>
@@ -168,10 +169,11 @@ function gains(keep: Item, rest: Item[]) {
     notes: rest.filter((o) => o.note).length,
   }
 }
-/** Made one: `keep` kept, with what the others had that it hadn't (fields, tags, collections, files, notes); the others to the trash */
-export function merge(group: Item[], keepId = group[0]!.id) {
-  const keep = group.find((i) => i.id === keepId)!, rest = group.filter((i) => i.id !== keepId)
-  if (!keep) return
+/** Those to go (`gone`) to the trash, what they had that the first of those left lacks (fields, tags, collections, files, notes) put in it
+ *  first. (None left, or none to go: nothing done) */
+export function merge(group: Item[], gone: ReadonlySet<string>) {
+  const keep = group.find((i) => !gone.has(i.id)), rest = group.filter((i) => gone.has(i.id))
+  if (!keep || !rest.length) return
   changeItems([keep.id], (k) => {
     const csl = { ...k.csl }
     for (const o of rest) for (const [f, v] of Object.entries(o.csl)) if (csl[f] === undefined || csl[f] === '') csl[f] = v
@@ -183,15 +185,29 @@ export function merge(group: Item[], keepId = group[0]!.id) {
   trash(rest.map((o) => o.id))
 }
 
-/** Those there more than once, each group as it is: why they're taken for one, each one where it is (its collections, tags, files),
- * which is kept (the first added, unless another's chosen), and what it takes from the others; the others go to the trash */
+/** The library's references in bundles, each looked through for references twice on its own (shares.ts): the account's own, and each
+ *  shared collection's. One in a shared collection and the account's own copy of it are two on purpose; made one, the shared one would go
+ *  to the trash of everyone in it. A shared collection this account may only view isn't tidied */
+function bundles(items: Item[]): Item[][] {
+  const by = new Map<string, Item[]>()
+  for (const i of items) {
+    if (i.share && roleOf(i.share) === 'viewer') continue
+    by.set(i.share ?? '', [...(by.get(i.share ?? '') ?? []), i])
+  }
+  return [...by.values()]
+}
+
+/** Those there more than once, each group as it is: why they're taken for one, each one where it is (its collections, tags, files), and
+ * which go to the trash, as ticked (to begin with, all but the first added; none of a group only suspected); one of each is always left,
+ * taking what those going have that it lacks */
 export function TidyDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const library = useLibrary(), groups = useMemo(() => duplicates([...library.items.values()].filter((i) => !i.trashed)), [library])
-  // (each group to be tidied, or not: as chosen; else those for sure are, those only suspected aren't until they're looked at)
-  const [decided, setDecided] = useState<Record<string, boolean>>({}), [kept, setKept] = useState<Record<string, string>>({})
-  const keyOf = (g: Item[]) => g.map((i) => i.id).join(), keeping = (g: Item[]) => kept[keyOf(g)] ?? g[0]!.id
-  const isOn = (g: Item[]) => decided[keyOf(g)] ?? reasonOf(g).kind !== 'similar'
-  const chosen = groups.filter(isOn)
+  const library = useLibrary(), groups = useMemo(() => bundles([...library.items.values()].filter((i) => !i.trashed)).flatMap(duplicates), [library])
+  // (each group's to go, as ticked; else, for those sure, all but the first; for those only suspected, none until they're looked at)
+  const [ticked, setTicked] = useState<Record<string, string[]>>({})
+  const keyOf = (g: Item[]) => g.map((i) => i.id).join()
+  const goneOf = (g: Item[]) => new Set(ticked[keyOf(g)] ?? (reasonOf(g).kind === 'similar' ? [] : g.slice(1).map((i) => i.id)))
+  const tick = (g: Item[], id: string, on: boolean) => { const now = goneOf(g); if (on) now.add(id); else now.delete(id); if (now.size < g.length) setTicked((d) => ({ ...d, [keyOf(g)]: [...now] })) }
+  const going = groups.reduce((n, g) => n + goneOf(g).size, 0)
   // (each collection it's in, by its whole path; none: unfiled)
   const pathOf = (id: string) => { const out: string[] = []; for (let at = library.collections.get(id); at; at = at.parent ? library.collections.get(at.parent) : undefined) out.unshift(at.name); return out }
   const where = (i: Item) => i.collections.length ? i.collections.map((c) => <PathText key={c} path={pathOf(c)} />) : <span className="flex items-center gap-1"><Folder className="size-3 shrink-0" />{t('unfiled')}</span>
@@ -205,24 +221,24 @@ export function TidyDialog({ open, onClose }: { open: boolean; onClose: () => vo
             <ul className="flex flex-col gap-3">
               <AnimatePresence initial={false}>
                 {groups.map((g) => {
-                  const key = keyOf(g), on = isOn(g), keep = g.find((i) => i.id === keeping(g))!, rest = g.filter((i) => i !== keep), why = reasonOf(g), got = gains(keep, rest)
+                  const key = keyOf(g), gone = goneOf(g), on = gone.size > 0, keep = g.find((i) => !gone.has(i.id))!, rest = g.filter((i) => gone.has(i.id)), why = reasonOf(g), got = gains(keep, rest)
                   const gained = [got.fields.length && t('gainFields', { n: String(got.fields.length) }), got.tags.length && t('gainTags', { tags: got.tags.join(', ') }), got.collections.length && t('gainCollections', { names: got.collections.map((c) => library.collections.get(c)?.name ?? '').join(', ') }), got.files && t('gainFiles', { n: String(got.files) }), got.notes && t('gainNotes')].filter(Boolean)
                   return (
                     <motion.li key={key} data-group layout initial={{ opacity: 0 }} animate={{ opacity: on ? 1 : 0.55 }} exit={{ opacity: 0, height: 0 }} transition={transitions.base} className="bg-card rounded-lg border p-3 text-sm">
                       <div className="mb-2 flex items-center gap-2.5">
-                        <Checkbox checked={on} aria-label={t('tidyThis')} onCheckedChange={(to) => setDecided((d) => ({ ...d, [key]: to === true }))} />
-                        <span data-group-title role="button" tabIndex={-1} onClick={() => setDecided((d) => ({ ...d, [key]: !on }))} className="min-w-0 flex-1 cursor-pointer truncate font-medium select-none">{keep.csl.title || t('untitled')}</span>
+                        <span data-group-title className="min-w-0 flex-1 truncate font-medium">{keep.csl.title || t('untitled')}</span>
                         <span data-reason={why.kind} className={cn('shrink-0 rounded-full px-2 py-0.5 text-[11px]', why.kind === 'similar' ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300' : 'bg-secondary text-muted-foreground')}>{why.kind === 'doi' ? t('sameDoi', { doi: why.doi }) : why.kind === 'title' ? t('sameTitle') : t('similarTitle')}</span>
                       </div>
-                      <div role="radiogroup" aria-label={t('keepWhich')} className="flex flex-col gap-1.5">
+                      <div role="group" aria-label={t('deleteWhich')} className="flex flex-col gap-1.5">
                         {g.map((i) => {
-                          const kept = i === keep
+                          const kept = !gone.has(i.id), last = kept && g.length - gone.size === 1
                           return (
-                            <button
-                              key={i.id} type="button" role="radio" aria-checked={kept} disabled={!on} onClick={() => setKept((k) => ({ ...k, [key]: i.id }))}
-                              className={cn('flex items-start gap-2.5 rounded-md border px-2.5 py-2 text-left transition-colors duration-200', kept ? 'border-primary/50 bg-selected' : 'hover:bg-accent/50 border-transparent')}
+                            // (ticked: to the trash; the last one left can't be: one of each stays)
+                            <label
+                              key={i.id} data-tidy-item={i.id} title={last ? t('tidyKeepOne') : undefined}
+                              className={cn('flex items-start gap-2.5 rounded-md border px-2.5 py-2 text-left transition-colors duration-200', !kept ? 'border-destructive/30 bg-destructive/5' : 'hover:bg-accent/50 border-transparent', last ? 'cursor-default' : 'cursor-pointer')}
                             >
-                              <span className={cn('mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border transition-colors', kept ? 'border-primary bg-primary text-primary-foreground' : 'border-input')}>{kept && <span className="size-1.5 rounded-full bg-current" />}</span>
+                              <Checkbox className="mt-0.5" checked={!kept} disabled={last} aria-label={t('toTrashThis')} onCheckedChange={(to) => tick(g, i.id, to === true)} />
                               <span className="min-w-0 flex-1">
                                 <span className="flex items-center gap-2"><FateChip kept={kept} /><span className="text-muted-foreground truncate text-xs">{[authorsOf(i.csl), yearOf(i.csl), i.csl['container-title']].filter(Boolean).join(' · ')}</span></span>
                                 {why.kind === 'similar' && <span data-title className="mt-1 block truncate text-xs">“{i.csl.title}”</span>}
@@ -230,11 +246,11 @@ export function TidyDialog({ open, onClose }: { open: boolean; onClose: () => vo
                                   {where(i)}{i.tags.length > 0 && <span className="flex items-center gap-1"><Hash className="size-3" />{i.tags.join(', ')}</span>}{i.files.length > 0 && <span className="flex items-center gap-1"><Paperclip className="size-3" />{t('filesN', { n: String(i.files.length) })}</span>}<span>{t('addedOn', { date: new Date(i.added).toLocaleDateString() })}</span>
                                 </span>
                               </span>
-                            </button>
+                            </label>
                           )
                         })}
                       </div>
-                      <p data-gains className="text-muted-foreground mt-2 text-xs break-keep">{gained.length ? t('tidyGains', { what: gained.join(' · ') }) : t('tidyNothingNew')}</p>
+                      <p data-gains className="text-muted-foreground mt-2 text-xs break-keep">{!on ? t('tidyNoneTicked') : gained.length ? t('tidyGains', { what: gained.join(' · ') }) : t('tidyNothingNew')}</p>
                     </motion.li>
                   )
                 })}
@@ -244,7 +260,7 @@ export function TidyDialog({ open, onClose }: { open: boolean; onClose: () => vo
         )}
         <DialogFooter className="shrink-0">
           <Button variant="outline" onClick={onClose}>{t('close')}</Button>
-          {groups.length > 0 && <Button disabled={!chosen.length} onClick={() => { for (const g of chosen) merge(g, keeping(g)) }}><Merge /> {t('mergeN', { n: String(chosen.length) })}</Button>}
+          {groups.length > 0 && <Button disabled={!going} onClick={() => { for (const g of groups) merge(g, goneOf(g)); setTicked({}) }}><Merge /> {t('tidyTrashN', { n: String(going) })}</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

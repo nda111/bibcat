@@ -23,7 +23,7 @@ with app() as a:
     page.locator('[data-section=collection]', has_text='졸업 논문').click(); folder = page.locator('[data-folder]'); expect(folder).to_contain_text('2장')
     page.locator('[data-section=all]').click(); items.filter(has_text='BERT').click()
     side = page.locator('[data-section=collection]', has_text='졸업 논문'); box = items.filter(has_text='BERT').bounding_box(); to = side.bounding_box()
-    page.mouse.move(box['x'] + 200, box['y'] + 8); page.mouse.down(); page.mouse.move(to['x'] + 40, to['y'] + 10, steps=12); expect(page.locator('[data-drag-ghost]')).to_contain_text('BERT'); page.mouse.up()
+    page.mouse.move(box['x'] + 200, box['y'] + 8); page.mouse.down(); page.mouse.move(to['x'] + 40, to['y'] + 10, steps=12); expect(page.locator('.corecat-lifted').first).to_contain_text('BERT'); page.mouse.up()
     expect(side).to_contain_text('1'); side.click(); expect(items).to_have_count(1)
     box = items.first.bounding_box(); f = folder.bounding_box(); page.mouse.move(box['x'] + 200, box['y'] + 8); page.mouse.down(); page.mouse.move(f['x'] + 60, f['y'] + 8, steps=10); page.mouse.up()
     folder.click(); expect(head).to_have_text('2장'); expect(items).to_have_count(1)
@@ -41,7 +41,11 @@ with app() as a:
 
     # tidying up: the one there twice, made one (the other to the trash)
     page.locator('[data-tools]').get_by_role('button', name='서지 정리').click(); expect(dialog.locator('[data-group]')).to_have_count(1); a.shot('tools-tidy')
-    dialog.get_by_role('button', name='1개 합치기').click(); expect(dialog).to_contain_text('정리할 항목이 없습니다.'); page.keyboard.press('Escape'); expect(items).to_have_count(4)
+    # (ticked: those to the trash, all but the first added to begin with; the last one left can't be ticked; none ticked: nothing to do)
+    boxes = dialog.locator('[data-group] [role=checkbox]'); expect(boxes).to_have_count(2); expect(boxes.nth(0)).not_to_be_checked(); expect(boxes.nth(1)).to_be_checked(); expect(boxes.nth(0)).to_be_disabled()
+    boxes.nth(1).click(); expect(boxes.nth(1)).not_to_be_checked(); expect(dialog.get_by_role('button', name='0개 휴지통으로')).to_be_disabled(); expect(dialog.locator('[data-gains]')).to_contain_text('모두 남습니다')
+    boxes.nth(0).click(); expect(boxes.nth(1)).to_be_disabled()  # (the first to go now: the other is the one left)
+    dialog.get_by_role('button', name='1개 휴지통으로').click(); expect(dialog).to_contain_text('정리할 항목이 없습니다.'); page.keyboard.press('Escape'); expect(items).to_have_count(4)
 
     # Escape: the dialog first, then the details
     items.filter(has_text='Attention').click(); expect(details).to_be_visible(); page.keyboard.press('c'); expect(dialog).to_be_visible()

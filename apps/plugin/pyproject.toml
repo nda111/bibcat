@@ -1,0 +1,34 @@
+# bibcat-server 2.0: bibcat's plugin for the CSW Studio server (corecat-server; hubcat-server bundles it). The library synced by
+# corecat's engine, the PDFs attached to it, and bibcat's pages, for a server's own site.
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "bibcat-server"
+dynamic = ["version"]
+description = "bibcat's plugin for the CSW Studio server: the library synced, with its PDFs, and bibcat's pages for a server's own site"
+license = "AGPL-3.0-only"
+requires-python = ">=3.11"
+dependencies = ["corecat-server>=1.3.0,<2"]  # (in step with plugin.py's App(corecat=...), and with the corecat hubcat bundles)
+
+[project.urls]
+Homepage = "https://bibcat.ghyeok.com"
+Source = "https://github.com/nda111/bibcat"
+
+[project.entry-points.'corecat.apps']
+bibcat = 'bibcat_server.plugin:app'
+
+# (the repository's one version, in its root package.json)
+[tool.hatch.version]
+path = "../../package.json"
+pattern = '"version":\s*"(?P<version>[^"]+)"'
+
+[tool.hatch.build.targets.wheel]
+packages = ["bibcat_server"]
+
+# (bibcat's build, apps/web/dist, in the wheel as bibcat_server/web: see hatch_build.py)
+[tool.hatch.build.targets.wheel.hooks.custom]
+
+[tool.uv.sources]
+corecat-server = { url = "https://github.com/nda111/corecat/releases/download/v1.3.3/corecat_server-1.3.3-py3-none-any.whl" }

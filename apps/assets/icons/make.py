@@ -5,7 +5,7 @@ from playwright.sync_api import sync_playwright
 
 HERE = pathlib.Path(__file__).resolve().parent
 APP = HERE.parents[1] / 'web/public/icons'  # (the installed app's, and the server's pages')
-GREEN = '#17703a'  # (--primary in packages/ui/src/styles.css)
+GREEN = '#17703a'  # (--primary in @corecat/ui/themes/bibcat.css)
 PAPER = '#ffffff'  # (background_color in app.webmanifest: white, as pdfcat's)
 
 raw = (HERE / 'raw/bibcat.svg').read_text()

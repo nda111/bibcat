@@ -1,170 +1,190 @@
-// With a bibcat server (the page served by one, signed in): the library kept in step between the account's browsers, and the
-// PDFs kept there too. Changes made here are sent, each with an id of its own (sent twice, kept once), and the server numbers
-// them in the order they come; every browser applies them all in that order, so all end up the same (two changes to the same
-// reference: the later wins). What isn't sent yet waits here, kept, and goes once the server can be reached. Now and then a
-// whole copy is sent, so that a browser new to the account starts from it rather than from every change there ever was.
-// (The protocol is tabcat's: see apps/server/README.md.)
-import { useSyncExternalStore } from 'react'
-import { apply, libraryStore, onChanges, read, replace, write, type Change, type Collection, type Item } from './library'
+// The library kept the same in each of the account's browsers, through the server (the hub: hub.ts), by @corecat/client's sync engine
+// (createSync, which began as bibcat 0.1's own): each change made here (library.ts's `changes`: a whole reference or collection put, or
+// one taken away) is sent, and the others' are applied here in the server's order. Each bibcat page open here keeps its own engine.
+// The PDFs attached go to the server too (/api/bibcat/files/<sha256>: the plugin's), and come from it when a browser hasn't one.
+//
+// The first time this browser is connected to an account, its library and the account's are put together as the user chooses (corecat's
+// first-connect question: FirstConnect.tsx): the account has none, it starts with this browser's; this browser has none, it takes the
+// account's; both have some: asked (import as a collection of its own, don't import, merge, replace the account's). What a choice could
+// lose is kept aside in this browser (the account dialog lists it); before "replace", the account's library is saved on the server too.
+//
+// Signed out (the hub saying so: there, and no server; the root CLAUDE.md, "Signing out"): the account's library leaves this browser, its
+// PDFs and the undo history with it, and what was kept aside of the account's; the changes it made here and hadn't sent are kept under
+// its id (corecat's Kept.held) and sent when that account signs in again, never to another. What's made then is this browser's own, as
+// before it was ever connected. The hub not reached (offline) is not a sign-out: nothing is cleared.
+import { createSync, LATER, type Kept } from '@corecat/client/sync'
+import { askFirst, type FirstChoice } from '@corecat/ui/first-connect'
+import { createAside, type Aside as AsideOf } from '@corecat/client/aside'
+import { apply, clearHere, libraryStore, newId, onChanges, read, setGuard, write, type Change, type Collection, type Item } from './library'
+import { flat, guard, loadRoots, personal, route, streams } from './shares'
+import * as conn from './hub'
+import { currentLang } from './i18n'
 
-type Op = { id: string; body: Change }
-type Kept = { account: string; seq: number; copied: number; pending: Op[] }
-type Me = { id: number; space?: string; username: string; name?: string }
-export type SyncState = { on: false } | { on: true; me: Me; status: 'synced' | 'sending' | 'offline' }
+export type { Copy } from './shares'
+import type { Copy } from './shares'
+export type { FirstChoice }
 
-let state: SyncState = { on: false }
-const listeners = new Set<() => void>()
-const set = (to: SyncState) => { state = to; listeners.forEach((l) => l()) }
-export const useSync = () => useSyncExternalStore((l) => { listeners.add(l); return () => void listeners.delete(l) }, () => state)
-export const syncing = () => state.on
-
-const COPY_EVERY = 500 // (changes after the last whole copy, before another is sent)
-const device = (() => { try { return localStorage.getItem('bibcat:device') ?? (localStorage.setItem('bibcat:device', crypto.randomUUID()), localStorage.getItem('bibcat:device')!) } catch { return crypto.randomUUID() } })()
-let kept: Kept = { account: '', seq: 0, copied: 0, pending: [] }
-const keep = () => write('meta', (tx) => tx.objectStore('meta').put(kept, 'sync')).catch(console.error)
-
-async function api(path: string, init: RequestInit = {}) {
-  const r = await fetch(path, { ...init, credentials: 'same-origin', headers: { ...(init.body && typeof init.body === 'string' && { 'Content-Type': 'application/json' }), ...(kept.account && { 'X-Bibcat-Account': kept.account }), ...init.headers } })
-  if (r.status === 401) { location.href = '/login'; throw new Error('signed out') }
-  if (!r.ok) throw new Error(`${path}: ${r.status}`)
-  return r
+const KEPT = 'kept' // (the engine's, in the library's IndexedDB 'meta': whose library this is, how far it's caught up, what's not sent yet)
+const ASIDE = 'aside' // (what the first connect kept aside)
+/** The account's own part (shared collections: a stub each, their bundles apart: shares.ts) */
+const copy = personal
+const changesTo = (c: Copy | null): Change[] => {
+  const now = personal(), items = c?.items ?? [], collections = c?.collections ?? []
+  const keepItems = new Set(items.map((i) => i.id)), keepCollections = new Set(collections.map((x) => x.id))
+  return [
+    ...now.items.map((i) => i.id).filter((id) => !keepItems.has(id)).map((id): Change => ({ kind: 'item', id, value: null })),
+    ...now.collections.filter((x) => !x.stub).map((x) => x.id).filter((id) => !keepCollections.has(id)).map((id): Change => ({ kind: 'collection', id, value: null })),
+    ...collections.map((value): Change => ({ kind: 'collection', id: value.id, value })),
+    ...items.map((value): Change => ({ kind: 'item', id: value.id, value })),
+  ]
 }
 
-/** Whether the page is a bibcat server's, signed in: then it's kept in step from now on */
+// ---------- the engine ----------
+const engine = createSync<Copy, Change>({
+  app: 'bibcat',
+  local: {
+    ...(flat.accountLocal as unknown as Omit<import('@corecat/client/sync').Local<Copy, Change>, 'clear'>),
+    clear: async () => { await clearHere(); for (const a of await kept.list()) if (a.kind === 'account') await kept.drop(a.id) },
+  },
+  keep: {
+    load: () => read<Kept<Change>>('meta', KEPT),
+    save: (k) => write('meta', (tx) => tx.objectStore('meta').put(k, KEPT)),
+  },
+  onFirst: (mine) => first(mine),
+})
+engine.on((s) => conn.setSyncStatus(s))
+
+// Changes made here: to the account's engine (sent once it runs), or a share's (shares.ts). Never connected, none are kept: the first
+// connect takes the whole library.
+setGuard(guard)
+onChanges((changes, before, from) => route(changes, before, from, (mine) => { if (engine.kept.account || engine.status !== 'off') engine.change(...mine) }))
+
+let started = false
+/** Followed from now on: the engine runs while the hub has a server and an account; signed out, it clears what was the account's */
 export async function startSync() {
-  let me: Me
-  // (served by a bibcat server, the page says so; by any other host, there's no server to ask: see the server's app.py)
-  if (!document.querySelector('meta[name=bibcat-server]') && !import.meta.env.DEV) return
-  try {
-    const r = await fetch('/api/me', { credentials: 'same-origin' })
-    if (!r.ok || !r.headers.get('content-type')?.includes('json')) return
-    me = await r.json()
-  } catch {
-    return
+  if (started) return
+  started = true
+  await write('meta', (tx) => tx.objectStore('meta').delete('sync')).catch(() => {}) // (bibcat 0.1's own server's: no longer used)
+  await loadRoots()
+  await conn.startHub()
+  const follow = () => {
+    const s = conn.state().hub
+    // (the shares once the account's own data is in step: corecat's createShareStreams)
+    if (s.server && s.user && engine.status === 'off') void engine.start().then(() => { if (engine.status !== 'off') { void sendFiles(); void streams.start() } })
+    else if (s.hub && !s.server && engine.kept.account) void engine.start() // (signed out: corecat's start forgets the account's data)
   }
-  const account = String(me.space ?? me.id)
-  kept = (await read<Kept>('meta', 'sync').catch(() => undefined)) ?? kept
-  set({ on: true, me, status: 'sending' })
-  if (kept.account !== account) {
-    // (another account's library, or none: what's here is this account's only if it's new to the server)
-    const there = await (await api('/api/sync/state')).json() as { snapshot: { seq: number; body: Copy } | null; ops: Served[]; head: number }
-    const mine = libraryStore.get(), fresh = !kept.account // (made here before this browser was ever signed in)
-    kept = { account, seq: 0, copied: 0, pending: [] }
-    if (!there.snapshot && !there.ops.length && fresh && (mine.items.size || mine.collections.size)) {
-      await api('/api/sync/snapshot', { method: 'PUT', body: JSON.stringify({ seq: 0, first: true, body: copy() }) }).catch(console.error)
-    } else take(there)
-    void keep()
-  }
-  onChanges((changes) => {
-    kept.pending.push(...changes.map((body) => ({ id: crypto.randomUUID(), body })))
-    void keep()
-    later()
-  })
-  await pull().catch(console.error)
-  void push()
-  void sendFiles()
-  listen()
-  setInterval(() => void pull().catch(() => {}), 60_000)
-  window.addEventListener('online', () => { void pull().catch(() => {}); void push() })
+  conn.onConn(follow)
+  follow()
 }
 
-type Copy = { items: Item[]; collections: Collection[] }
-type Served = { seq: number; id: string; body: Change }
-const copy = (): Copy => ({ items: [...libraryStore.get().items.values()], collections: [...libraryStore.get().collections.values()] })
-/** A whole copy and the changes after it, in place of what's here (with what's not sent yet over it) */
-function take(there: { snapshot: { seq: number; body: Copy } | null; ops: Served[]; head: number }) {
-  replace(there.snapshot?.body.items ?? [], there.snapshot?.body.collections ?? [])
-  kept.seq = kept.copied = there.snapshot?.seq ?? 0
-  settle(there.ops)
-}
-/** Changes from the server, in their order; what this browser hasn't sent yet stays over them */
-function settle(ops: Served[]) {
-  if (!ops.length) return
-  const mine = new Set(kept.pending.map((o) => o.id)), theirs = ops.filter((o) => !mine.has(o.id))
-  apply([...theirs.map((o) => o.body), ...kept.pending.map((o) => o.body)], 'elsewhere')
-  kept.seq = Math.max(kept.seq, ops.at(-1)!.seq)
-  void keep()
+// ---------- the first connect (corecat's question: askFirst, shown by FirstConnectHost in the account's dialog) ----------
+/** The question asked again, after it was put off (the account dialog's "Choose now") */
+export const askAgain = () => engine.askAgain()
+/** Told once the first connect is done, and how */
+export const firstDone = new Set<(how: FirstChoice) => void>()
+
+/** This browser had a library of its own, and the account has one too (shown now, taken by the engine): what to do with this browser's */
+async function first(mine: Copy): Promise<Change[] | void | typeof LATER> {
+  const theirs = copy(), server = (() => { try { return new URL(conn.hub.state.server ?? '').host } catch { return conn.hub.state.server ?? '' } })()
+  const where = { server, who: conn.state().me?.username ?? conn.hub.state.user?.username ?? '' }
+  const how = await askFirst({ mine, theirs, server })
+  if (!how) return LATER // (put off: this browser's library as it was, the sync waiting, asked again from the account dialog)
+  if (how !== 'import') await kept.put({ kind: 'browser', doc: mine, ...where })
+  if (how === 'replace') {
+    await engine.save('replace').catch((e) => console.warn('sync: not saved on the server first:', e))
+    await kept.put({ kind: 'account', doc: theirs, ...where })
+  }
+  const changes = how === 'import' ? imported(mine) : how === 'merge' ? merged(theirs, mine) : how === 'replace' ? changesTo(mine) : []
+  queueMicrotask(() => { for (const f of firstDone) f(how) })
+  return changes
 }
 
-let pulling: Promise<void> | null = null
-function pull() {
-  pulling ??= (async () => {
-    try {
-      for (;;) {
-        const got = await (await api(`/api/sync/ops?after=${kept.seq}`)).json() as { ops?: Served[]; reload?: boolean; more?: boolean }
-        if (got.reload) { take(await (await api('/api/sync/state')).json()); void keep(); break }
-        settle(got.ops ?? [])
-        if (!got.more) break
-      }
-      if (state.on) set({ ...state, status: kept.pending.length ? 'sending' : 'synced' })
-      await copyNow()
-    } catch (e) {
-      if (state.on) set({ ...state, status: 'offline' })
-      throw e
-    } finally {
-      pulling = null
+const IMPORTED = { en: 'Imported from this browser', ko: '이 브라우저에서 가져옴' }
+const fold = (s: unknown) => String(s ?? '').trim().toLowerCase()
+
+/** Import: this browser's references into the account's library, all in a new collection "Imported from this browser", its collections
+ *  inside that one; each with an id of its own (none the account's) */
+export function imported(mine: Copy): Change[] {
+  const top: Collection = { id: newId(), name: IMPORTED[currentLang()], parent: null, added: Date.now() }
+  const ids = new Map(mine.collections.map((c) => [c.id, newId()]))
+  const collections = mine.collections.map((c): Collection => ({ ...c, id: ids.get(c.id)!, parent: c.parent ? ids.get(c.parent) ?? top.id : top.id }))
+  const items = mine.items.map((i): Item => ({ ...i, id: newId(), collections: [top.id, ...i.collections.flatMap((c) => ids.get(c) ?? [])] }))
+  return [top, ...collections].map((value): Change => ({ kind: 'collection', id: value.id, value })).concat(items.map((value) => ({ kind: 'item', id: value.id, value })))
+}
+
+/** What a reference is known by, to be the same one: its DOI, else its title and year */
+const sameKey = (i: Item) => (i.csl.DOI ? `doi:${fold(i.csl.DOI)}` : `t:${fold(i.csl.title)}|${i.csl.issued?.['date-parts']?.[0]?.[0] ?? ''}`)
+
+/** Merge: a collection with the same name in the same place is the account's one; a reference the account has already (the same DOI,
+ *  else the same title and year) isn't added again, but goes into the collections this browser had it in too */
+export function merged(theirs: Copy, mine: Copy): Change[] {
+  const out: Change[] = [], ids = new Map<string, string>()
+  const theirsIn = (parent: string | null) => theirs.collections.filter((c) => c.parent === parent)
+  const walk = (parent: string | null, into: string | null) => {
+    for (const c of mine.collections.filter((x) => x.parent === parent)) {
+      const there = into === null || theirs.collections.some((x) => x.id === into) ? theirsIn(into).find((x) => fold(x.name) === fold(c.name)) : undefined
+      const id = there?.id ?? newId()
+      ids.set(c.id, id)
+      if (!there) out.push({ kind: 'collection', id, value: { ...c, id, parent: into } })
+      walk(c.id, id)
     }
-  })()
-  return pulling
-}
-
-let timer = 0
-const later = () => { clearTimeout(timer); timer = window.setTimeout(() => void push(), 400) }
-let pushing = false
-async function push() {
-  if (pushing || !kept.pending.length || !state.on) return
-  pushing = true
-  set({ ...state, status: 'sending' })
-  try {
-    const going = kept.pending.slice(0, 500)
-    const { acked } = await (await api('/api/sync/ops', { method: 'POST', body: JSON.stringify({ device, ops: going }) })).json() as { acked: { id: string }[] }
-    const sent = new Set(acked.map((a) => a.id))
-    kept.pending = kept.pending.filter((o) => !sent.has(o.id))
-    void keep()
-    await pull()
-  } catch (e) {
-    console.warn(e)
-    set({ ...state, status: 'offline' })
-    window.setTimeout(() => void push(), 15_000)
-  } finally {
-    pushing = false
   }
-  if (kept.pending.length) later()
+  walk(null, null)
+  const have = new Map(theirs.items.map((i) => [sameKey(i), i]))
+  const at = Date.now()
+  for (const i of mine.items) {
+    const into = i.collections.flatMap((c) => ids.get(c) ?? [])
+    const there = have.get(sameKey(i))
+    if (there) {
+      const more = into.filter((c) => !there.collections.includes(c))
+      if (more.length) out.push({ kind: 'item', id: there.id, value: { ...there, collections: [...there.collections, ...more], modified: at } })
+      continue
+    }
+    const id = theirs.items.some((x) => x.id === i.id) ? newId() : i.id
+    out.push({ kind: 'item', id, value: { ...i, id, collections: into } })
+  }
+  return out
 }
 
-/** A whole copy, once enough has changed since the last (and nothing of this browser's is waiting) */
-async function copyNow() {
-  if (kept.pending.length || kept.seq - kept.copied < COPY_EVERY) return
-  await api('/api/sync/snapshot', { method: 'PUT', body: JSON.stringify({ seq: kept.seq, body: copy() }) })
-  kept.copied = kept.seq
-  void keep()
+// ---------- kept aside (in this browser: corecat's createAside) ----------
+export type Aside = AsideOf<Copy>
+export const kept = createAside<Copy>({ app: 'bibcat', store: { get: () => read<Aside[]>('meta', ASIDE), set: (l) => write('meta', (tx) => tx.objectStore('meta').put(l, ASIDE)) } })
+/** What's kept aside, put in: this browser's as a new collection (as "import"); the account's in place of what's there now (the account's
+ *  library as it is saved on the server first). A change of the user's: one undo step, sent as the rest */
+export async function useAside(id: string) {
+  const a = (await kept.list()).find((x) => x.id === id)
+  if (!a) return
+  if (a.kind === 'browser') apply(imported(a.doc))
+  else {
+    if (conn.hub.state.server) await engine.save('put back').catch((e) => console.warn('sync: not saved on the server first:', e))
+    apply(changesTo(a.doc))
+  }
 }
+export const sizeOf = (c: Copy) => ({ items: c.items.filter((i) => !i.trashed).length, collections: c.collections.length })
 
-/** Told at once when the account's data moves on (server-sent events) */
-function listen() {
-  const events = new EventSource('/api/live')
-  events.addEventListener('head', (e) => {
-    const { head } = JSON.parse((e as MessageEvent<string>).data) as { head: number }
-    if (head > kept.seq) void pull().catch(() => {})
-  })
-  events.addEventListener('gone', () => { location.href = '/login' })
-}
-
-// ---- files
+// ---------- files ----------
+const FILES = '/api/bibcat/files'
+const connected = () => !!conn.hub.state.server && !!conn.hub.state.user && engine.status !== 'off'
 /** A file from the server, if it has it */
 export async function fetchFile(hash: string) {
-  if (!state.on) return null
-  try { return await (await api(`/api/files/${hash}`)).blob() } catch { return null }
+  if (!connected()) return null
+  try {
+    const r = await conn.hub.download(`${FILES}/${hash}`)
+    return r.status < 300 && r.body instanceof Blob ? r.body : null
+  } catch { return null }
 }
 /** One kept here: to the server too */
 export async function sendFile(hash: string, blob: Blob) {
-  if (!state.on) return
-  await api(`/api/files/${hash}`, { method: 'PUT', body: blob, headers: { 'Content-Type': 'application/octet-stream' } }).catch(console.warn)
+  if (!connected()) return
+  try {
+    const r = await conn.hub.upload(`${FILES}/${hash}`, blob, { type: 'application/octet-stream' })
+    if (r.status >= 300) console.warn(`sync: ${hash} not sent: ${r.status}`)
+  } catch (e) { console.warn(e) }
 }
 /** Those of the library kept here that the server hasn't yet (made while it couldn't be reached, say) */
 async function sendFiles() {
   try {
-    const { files } = await (await api('/api/files')).json() as { files: { hash: string }[] }
+    const { files } = await conn.api<{ files: { hash: string }[] }>('GET', FILES)
     const there = new Set(files.map((f) => f.hash))
     for (const item of libraryStore.get().items.values()) for (const f of item.files) {
       if (there.has(f.hash)) continue

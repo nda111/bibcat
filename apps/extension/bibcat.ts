@@ -2,9 +2,11 @@
 // bibcat is handed references by the extension's script in a bibcat tab (one open, or one opened beside, not brought forward), which
 // posts them to the page and waits for its answer (see apps/web/src/handed.ts). The tab in front stays in front.
 
-/** Where bibcat is: the published one, a server of one's own, or one run on this computer */
+/** Where bibcat is: the published one, always (2.0: connected to a server, what's added there is the account's, kept the same in
+ *  its browsers). Only a test build is told another, in storage ('address': tests/test_extension.py's bibcat on this computer) */
 export const DEFAULT_ADDRESS = 'https://bibcat.ghyeok.com/'
 export async function address() {
+  if (import.meta.env.MODE !== 'test') return DEFAULT_ADDRESS
   const { address } = await browser.storage.sync.get('address') as { address?: string }
   return normalized(address || DEFAULT_ADDRESS)
 }

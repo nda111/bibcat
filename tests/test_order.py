@@ -13,14 +13,14 @@ def drag(page, a, b, dy=0, steps=12):
 
 with app() as a:
     page, items, details, dialog = a.use('page items details dialog')
-    side = lambda name: page.locator('[data-section=collection]', has_text=name)
-    names = lambda: [x.strip() for x in page.locator('[data-collection-row] [data-section=collection]').all_text_contents()]
+    side = lambda name: page.locator('[data-section=collection]:not(.corecat-lifted *)', has_text=name)  # (not in the copy corecat's drag carries)
+    names = lambda: [x.strip() for x in page.locator('[data-collection-row]:not(.corecat-lifted) [data-section=collection]').all_text_contents()]
     for name in ('Alpha', 'Beta', 'Gamma'):
         page.keyboard.press('Shift+n'); n = page.get_by_role('textbox', name='이름 바꾸기'); n.fill(name); n.press('Enter'); page.locator('[data-section=all]').click()
     assert names() == ['Alpha', 'Beta', 'Gamma'], names()
     page.wait_for_timeout(600)  # (they've grown into their places)
     # put before another (its upper edge), and into another (its middle)
-    drag(page, side('Gamma'), side('Alpha'), dy=-12); expect(page.locator('[data-collection-row] [data-section=collection]').first).to_have_text('Gamma'); assert names() == ['Gamma', 'Alpha', 'Beta'], names()
+    drag(page, side('Gamma'), side('Alpha'), dy=-12); expect(page.locator('[data-collection-row]:not(.corecat-lifted) [data-section=collection]').first).to_have_text('Gamma'); assert names() == ['Gamma', 'Alpha', 'Beta'], names()
     page.wait_for_timeout(600); drag(page, side('Beta'), side('Alpha')); expect(side('Beta')).to_have_count(1); expect(side('Beta')).to_have_attribute('style', re.compile('padding-left: 26px'))  # (inside Alpha, unfolded: gone from where it was)
     side('Alpha').click(); expect(page.locator('[data-folder]')).to_contain_text('Beta')
     # one with nothing in it: deleted at once
@@ -37,12 +37,14 @@ with app() as a:
     a.take([{'name': 'nearer.bib', 'mimeType': 'text/plain', 'buffer': b'@book{y, title={Deep Learnig}, author={Goodfellow, I.}, year={2016}}'}])
     page.locator('[data-tools]').get_by_role('button', name='서지 정리').click(); groups = dialog.locator('[data-group]'); expect(groups).to_have_count(2); a.shot('order-tidy')
     sure, guess = groups.filter(has=page.locator('[data-reason=doi]')), groups.filter(has=page.locator('[data-reason=similar]'))
-    expect(sure.get_by_role('checkbox')).to_be_checked(); expect(guess.get_by_role('checkbox')).not_to_be_checked(); expect(guess.locator('[data-title]')).to_have_count(3)
-    # (its title, clicked: checked, and again: not)
-    guess.locator('[data-group-title]').click(); expect(guess.get_by_role('checkbox')).to_be_checked(); guess.locator('[data-group-title]').click(); expect(guess.get_by_role('checkbox')).not_to_be_checked()
-    # (the second kept instead of the first: what it lacks is said)
-    sure.get_by_role('radio').nth(1).click(); expect(sure.get_by_role('radio').nth(1)).to_have_attribute('aria-checked', 'true'); expect(sure.locator('[data-gains]')).to_be_visible()
-    dialog.get_by_role('button', name='1개 합치기').click(); expect(groups).to_have_count(1); page.keyboard.press('Escape'); expect(items).to_have_count(6)
+    # (ticked: to the trash; a sure group, all but the first; one only suspected, none, its three titles shown)
+    sure_boxes, guess_boxes = sure.get_by_role('checkbox'), guess.get_by_role('checkbox')
+    expect(sure_boxes.nth(0)).not_to_be_checked(); expect(sure_boxes.nth(1)).to_be_checked(); expect(guess_boxes).to_have_count(3)
+    for k in range(3): expect(guess_boxes.nth(k)).not_to_be_checked()
+    expect(guess.locator('[data-title]')).to_have_count(3)
+    # (the first to go instead of the second (the second's let off first: one is always left): what the one left lacks is said)
+    sure_boxes.nth(1).click(); sure_boxes.nth(0).click(); expect(sure_boxes.nth(0)).to_be_checked(); expect(sure_boxes.nth(1)).not_to_be_checked(); expect(sure.locator('[data-gains]')).to_be_visible()
+    dialog.get_by_role('button', name='1개 휴지통으로').click(); expect(groups).to_have_count(1); page.keyboard.press('Escape'); expect(items).to_have_count(6)
 
     # with Ctrl, a range from on a row (besides those picked: none here)
     page.keyboard.press('Escape'); page.wait_for_timeout(500); expect(page.locator('[data-item][aria-selected=true]')).to_have_count(0)

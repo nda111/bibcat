@@ -86,18 +86,20 @@ html[lang=en] [lang=ko], html[lang=ko] [lang=en] { display: none; }
   <article class="doc-card">
     <section lang="en">
       <h1>Privacy Statement</h1>
-      <p class="doc-date">Last changed December 10, 2026</p>
-      <div class="doc-summary"><strong>In short</strong><p>Your library stays in your browser, or on a bibcat server you choose to use. Something is sent elsewhere only when you add a reference by its DOI or arXiv number, and then only that identifier.</p></div>
+      <p class="doc-date">Last changed December 13, 2026</p>
+      <div class="doc-summary"><strong>In short</strong><p>Your library stays in your browser, or, once you’ve connected bibcat to your own CSW Studio server, on that server too. Something is sent elsewhere only to look references up (only what’s needed for that), and when the CSW Studio apps ask each other things.</p></div>
       <h2>Your library</h2>
       <p>The references, collections, tags, notes and PDFs you keep in bibcat are kept in this browser. They aren’t uploaded, and nobody else can see them.</p>
-      <h2>With a bibcat server</h2>
-      <p>Opened from a bibcat server and signed in, your library and its PDFs are also kept on that server, so that your other browsers have the same. Whoever runs the server can see what’s kept there: use one you trust, or run your own.</p>
+      <h2>Your CSW Studio server</h2>
+      <p>CSW Studio is the family of apps bibcat belongs to, with tabcat and pdfcat. You may connect them to a server of your own (one you or someone you trust runs), for one account in all of them. bibcat doesn’t need it, and works the same without it.</p>
+      <p>The connection goes through <a href="https://hubcat.ghyeok.com" target="_blank" rel="noopener">hubcat.ghyeok.com</a> (or the address a server’s own site gives instead), which bibcat’s page holds in a hidden frame: it keeps which server you’ve connected and your sign-in there, in this browser. Connected, your library and its PDFs are kept on your server too, so that your other browsers have the same; whoever runs the server can see what’s kept there. Through it the CSW Studio apps also ask each other things, such as pdfcat handing bibcat references to add, or bibcat asking pdfcat to open a paper. A collection you share is kept on the server for everyone in it; references you send to another account are kept there, in their mailbox, until they delete them.</p>
+      <p>Disconnecting, in bibcat’s <em>Account</em> or at hubcat.ghyeok.com, lets go of the server for every CSW Studio app in this browser, and takes your account’s library out of this browser (your server still has it). What your server keeps of your account is up to whoever runs it.</p>
       <h2>Looking references up</h2>
       <p>When you add a reference by its DOI or arXiv number, that identifier is sent to <a href="https://www.crossref.org/operations-and-sustainability/privacy/" target="_blank" rel="noopener">Crossref</a> and <a href="https://datacite.org/privacy-policy/" target="_blank" rel="noopener">DataCite</a>. As with any site you visit, they learn your IP address. Nothing else of your library is sent. A DOI found in a PDF you add is looked up the same way; a PDF without one is looked up by its title (at Crossref and Semantic Scholar). The PDF itself isn’t sent.</p>
       <p>When you search, the words you typed are sent to Crossref and Semantic Scholar, to find works online too: in the library’s search, once you stop typing for a moment (or press Enter); where you add references, when you search there. Nothing else of your library is sent.</p>
       <p>When you check references (“Check references”), the title, first author, DOI and arXiv number of each one checked are sent to Crossref, DataCite and <a href="https://www.semanticscholar.org/product/api/license" target="_blank" rel="noopener">Semantic Scholar</a>, only then and only of those you check. Resting the pointer on a reference in the list checks that one the same way.</p>
       <h2>The browser extension</h2>
-      <p>The bibcat extension reads the page you're on only when you use its button or its menu, and hands what it finds there to your bibcat tab. On pdfcat's pages (pdfcat.ghyeok.com) it tells the page one thing, the bibcat address it adds to, so that pdfcat's “Add to bibcat” goes to the same place. It reads nothing else of those pages and sends nothing anywhere.</p>
+      <p>The bibcat extension reads the page you're on only when you use its button or its menu, and hands what it finds there to your bibcat tab. The CSW Studio apps’ pages (*.ghyeok.com) may ask it which version it is and which bibcat address it adds to; it tells them nothing else, and sends nothing anywhere.</p>
       <h2>What’s kept in this browser</h2>
       <ul>
         <li>Your library: references, collections, tags, notes, and the PDFs attached.</li>
@@ -114,18 +116,20 @@ html[lang=en] [lang=ko], html[lang=ko] [lang=en] { display: none; }
     </section>
     <section lang="ko">
       <h1>개인정보 처리방침</h1>
-      <p class="doc-date">2026년 12월 10일 변경</p>
-      <div class="doc-summary"><strong>요약</strong><p>라이브러리는 이 브라우저나, 쓰기로 고른 bibcat 서버에만 있습니다. DOI나 arXiv 번호로 참고문헌을 추가할 때만 그 식별자를 외부로 보냅니다.</p></div>
+      <p class="doc-date">2026년 12월 13일 변경</p>
+      <div class="doc-summary"><strong>요약</strong><p>라이브러리는 이 브라우저에 있고, 직접 쓰는 CSW Studio 서버에 bibcat을 연결했다면 그 서버에도 있습니다. 참고문헌 정보를 찾을 때(필요한 것만), 그리고 CSW Studio 앱끼리 주고받을 때만 외부로 보냅니다.</p></div>
       <h2>라이브러리</h2>
       <p>bibcat에 보관하는 참고문헌, 컬렉션, 태그, 메모, PDF는 이 브라우저에 보관합니다. 서버로 올리지 않으며 다른 사람이 볼 수 없습니다.</p>
-      <h2>bibcat 서버를 쓸 때</h2>
-      <p>bibcat 서버에서 열고 로그인하면, 다른 브라우저에서도 같은 라이브러리를 쓸 수 있도록 라이브러리와 PDF를 그 서버에도 보관합니다. 서버를 운영하는 사람은 거기 보관된 내용을 볼 수 있습니다. 믿을 수 있는 서버를 쓰거나 직접 운영하세요.</p>
+      <h2>CSW Studio 서버</h2>
+      <p>CSW Studio는 bibcat이 속한 앱 모음으로, tabcat과 pdfcat이 함께 있습니다. 직접 운영하거나 믿을 수 있는 사람이 운영하는 서버에 연결하면 모든 앱을 계정 하나로 쓸 수 있습니다. bibcat은 서버 없이도 똑같이 동작합니다.</p>
+      <p>연결은 <a href="https://hubcat.ghyeok.com" target="_blank" rel="noopener">hubcat.ghyeok.com</a>(또는 서버 자체 사이트가 알려 주는 주소)을 거칩니다. bibcat 페이지는 이것을 숨은 프레임으로 넣고, 연결한 서버와 그 서버의 로그인 정보는 이 브라우저의 그 안에만 보관합니다. 연결하면 다른 브라우저에서도 같은 라이브러리를 쓸 수 있도록 라이브러리와 PDF를 서버에도 보관하며, 서버를 운영하는 사람은 거기 보관된 내용을 볼 수 있습니다. CSW Studio 앱끼리도 이 연결을 거쳐 주고받습니다(pdfcat이 bibcat에 참고문헌을 추가하거나, bibcat이 pdfcat에 논문을 열어 달라고 하는 것처럼). 공유한 컬렉션은 함께하는 모든 사람을 위해 서버에 보관하고, 다른 계정에 보낸 참고문헌은 받은 사람이 지울 때까지 그 우편함에 보관합니다.</p>
+      <p>bibcat의 <em>계정</em>이나 hubcat.ghyeok.com에서 연결을 끊으면 이 브라우저의 모든 CSW Studio 앱이 서버와 연결을 끊고, 계정의 라이브러리는 이 브라우저에서 지워집니다(서버에는 그대로 있습니다). 서버가 계정에 대해 무엇을 보관하는지는 서버 운영자에게 달려 있습니다.</p>
       <h2>참고문헌 정보 찾기</h2>
       <p>DOI나 arXiv 번호로 참고문헌을 추가하면 그 식별자를 <a href="https://www.crossref.org/operations-and-sustainability/privacy/" target="_blank" rel="noopener">Crossref</a>와 <a href="https://datacite.org/privacy-policy/" target="_blank" rel="noopener">DataCite</a>에 보냅니다. 방문하는 다른 사이트와 마찬가지로 이 서비스들은 IP 주소를 알게 됩니다. 라이브러리의 다른 내용은 보내지 않습니다. 추가한 PDF에서 찾은 DOI도 같은 방식으로 찾고, DOI가 없는 PDF는 제목으로 찾습니다(Crossref, Semantic Scholar). PDF 자체는 보내지 않습니다.</p>
       <p>검색하면 온라인에서도 찾기 위해 입력한 검색어를 Crossref와 Semantic Scholar에 보냅니다. 라이브러리 검색창에서는 입력을 잠깐 멈추거나 Enter를 누를 때, 참고문헌 추가 창에서는 찾기를 누를 때 보냅니다. 라이브러리의 다른 내용은 보내지 않습니다.</p>
       <p>참고문헌 검증을 실행하면 검증하는 참고문헌마다 제목, 첫 저자, DOI, arXiv 번호를 Crossref, DataCite, <a href="https://www.semanticscholar.org/product/api/license" target="_blank" rel="noopener">Semantic Scholar</a>에 보냅니다. 검증을 실행할 때, 검증하는 참고문헌의 정보만 보냅니다. 목록에서 참고문헌에 마우스를 올려 두면 그 참고문헌도 같은 방식으로 검증합니다.</p>
       <h2>브라우저 확장</h2>
-      <p>bibcat 확장은 버튼이나 메뉴를 쓸 때만 보고 있는 페이지를 읽고, 찾은 내용을 bibcat 탭에 넘깁니다. pdfcat 페이지(pdfcat.ghyeok.com)에는 확장이 쓰는 bibcat 주소 하나만 알려 줍니다. pdfcat의 “bibcat에 추가”가 같은 곳으로 가게 하기 위해서입니다. 그 페이지의 다른 내용은 읽지 않고, 어디에도 보내지 않습니다.</p>
+      <p>bibcat 확장은 버튼이나 메뉴를 쓸 때만 보고 있는 페이지를 읽고, 찾은 내용을 bibcat 탭에 넘깁니다. CSW Studio 앱 페이지(*.ghyeok.com)는 확장의 버전과 확장이 쓰는 bibcat 주소만 물을 수 있습니다. 그 밖의 것은 알려 주지 않고, 어디에도 보내지 않습니다.</p>
       <h2>이 브라우저에 보관하는 것</h2>
       <ul>
         <li>라이브러리: 참고문헌, 컬렉션, 태그, 메모, 첨부한 PDF.</li>

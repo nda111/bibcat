@@ -1,17 +1,17 @@
 // Checking references: pdfcat's check (Crossref, DataCite, Semantic Scholar), its look, over references in the library: whether each
 // is there, as it's written down here. It goes on with the window closed (its progress at the page's foot: see CheckBar); what it finds
 // is kept with each reference. What's found can be taken over into the reference; a report of it all written.
-import { Button } from '@bibcat/ui/components/button'
-import { ChoiceMenu } from '@bibcat/ui/components/choice-menu'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@bibcat/ui/components/dialog'
-import { ScrollArea } from '@bibcat/ui/components/scroll-area'
-import { Spinner } from '@bibcat/ui/components/spinner'
-import { Widest } from '@bibcat/ui/components/widest'
-import { transitions } from '@bibcat/ui/motion'
+import { Button } from '@corecat/ui/components/button'
+import { ChoiceMenu } from '@corecat/ui/components/choice-menu'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@corecat/ui/components/dialog'
+import { ScrollArea } from '@corecat/ui/components/scroll-area'
+import { Spinner } from '@corecat/ui/components/spinner'
+import { Widest } from '@corecat/ui/components/widest'
+import { transitions } from '@corecat/ui/motion'
 import { cn } from 'cn'
 import { Check, ChevronDown, FileText, CirclePause, ExternalLink, ListFilter, RotateCw, Share, Square, Wand2 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import { useState, type ComponentType } from 'react'
+import { useEffect, useState, type ComponentType } from 'react'
 import { toast } from 'sonner'
 import { currentLang, LANGS, t, type Lang } from '../i18n'
 import { DocxIcon, HtmlIcon, MarkdownIcon, XlsxIcon } from '../icons'
@@ -43,7 +43,11 @@ function useFound(item: Item, r: Checked) {
 
 /** The check that's going on, or was last: those it's of, as each stands */
 export function VerifyDialog({ open, onClose, onShow }: { open: boolean; onClose: () => void; onShow: (id: string) => void }) {
-  const library = useLibrary(), run = useRun(), [filter, setFilter] = useState<Verdict | 'all'>('all')
+  const library = useLibrary(), now = useRun(), [filter, setFilter] = useState<Verdict | 'all'>('all')
+  // (the run as it was, kept while the dialog closes: it's forgotten as it's closed, and the dialog would go at once, not fading away)
+  const [last, setLast] = useState(now)
+  useEffect(() => { if (now) setLast(now) }, [now])
+  const run = now ?? last
   if (!run) return null
   const items = run.ids.map((id) => library.items.get(id)).filter((i): i is Item => !!i)
   const kept = (i: Item) => checkedOf(i), verdictOf = (i: Item) => { const k = kept(i); return k ? k.own ?? k.result.verdict : undefined }
@@ -57,7 +61,7 @@ export function VerifyDialog({ open, onClose, onShow }: { open: boolean; onClose
     return (
       <button
         key={value} type="button" role="radio" aria-checked={on} disabled={value !== 'all' && !n} onClick={() => setFilter(on ? 'all' : value)}
-        className={cn('ease-out-soft focus-visible:ring-ring/50 flex min-w-16 flex-1 flex-col items-start gap-0.5 rounded-lg border px-3 py-2 text-left transition-[border-color,background-color,opacity] duration-200 outline-none focus-visible:ring-3 disabled:opacity-45 max-sm:min-w-0 max-sm:basis-[30%] max-sm:px-2 max-sm:py-1.5', on ? cn('border-current', look?.ink, look?.soft ?? 'bg-muted') : 'hover:bg-muted')}
+        className={cn('ease-out-soft flex min-w-16 flex-1 flex-col items-start gap-0.5 rounded-lg border px-3 py-2 text-left transition-[border-color,background-color,opacity] duration-200 outline-none disabled:opacity-45 max-sm:min-w-0 max-sm:basis-[30%] max-sm:px-2 max-sm:py-1.5', on ? cn('border-current', look?.ink, look?.soft ?? 'bg-muted') : 'hover:bg-muted')}
       >
         <span className={cn('flex items-center gap-1.5 text-lg leading-tight font-semibold tabular-nums', look?.ink)}>{look && <look.icon className="size-4" />}{n}</span>
         <span className="text-muted-foreground max-w-full truncate text-xs whitespace-nowrap">{value === 'all' ? t('refEvery') : t(`ref_${value}`)}</span>
@@ -136,7 +140,7 @@ function ReportMenu({ name: whose, disabled, write }: { name: string; disabled?:
               return (
                 <button
                   key={each} type="button" role="radio" aria-checked={as === each} onClick={() => setAs(each)}
-                  className={cn('ease-out-soft focus-visible:ring-ring/40 flex flex-col items-center gap-2 rounded-lg border px-1 py-3.5 transition-[color,background-color,border-color] duration-200 outline-none focus-visible:ring-3', as === each ? 'border-primary bg-selected text-primary' : 'bg-card text-muted-foreground hover:border-primary/50 hover:text-foreground')}
+                  className={cn('ease-out-soft flex flex-col items-center gap-2 rounded-lg border px-1 py-3.5 transition-[color,background-color,border-color] duration-200 outline-none', as === each ? 'border-primary bg-selected text-primary' : 'bg-card text-muted-foreground hover:border-primary/50 hover:text-foreground')}
                 >
                   <Icon className="size-6" /> <span className="text-xs font-medium">{FORMATS[each].name}</span>
                 </button>
@@ -178,7 +182,7 @@ function Result({ item, result: r, own, state, onOwn, onShow, onUse }: { item: I
         <span className="bg-muted text-muted-foreground rounded-full px-2 py-0.5 text-xs whitespace-nowrap">{t(`refKind_${r?.kind ?? ref.kind}`)}</span>
         {verdict && r ? (
           <ChoiceMenu<Verdict | 'auto'> label={t('refVerdict')} value={own ?? 'auto'} options={[{ value: 'auto', label: t('refAsApp', { verdict: t(`ref_${r.verdict}`) }) }, ...VERDICTS.map((v) => ({ value: v, label: t(`ref_${v}`) }))]} onChange={(to) => onOwn(to === 'auto' ? undefined : to)}>
-            <button type="button" aria-label={t('refSetVerdict', { verdict: t(`ref_${verdict}`) })} className="focus-visible:ring-ring/50 group flex shrink-0 items-center gap-0.5 rounded-full outline-none focus-visible:ring-3"><VerdictBadge verdict={verdict} /><ChevronDown className="text-muted-foreground size-3.5 opacity-50 transition-opacity duration-200 group-hover:opacity-100" /></button>
+            <button type="button" aria-label={t('refSetVerdict', { verdict: t(`ref_${verdict}`) })} className=" group flex shrink-0 items-center gap-0.5 rounded-full outline-none"><VerdictBadge verdict={verdict} /><ChevronDown className="text-muted-foreground size-3.5 opacity-50 transition-opacity duration-200 group-hover:opacity-100" /></button>
           </ChoiceMenu>
         ) : state === 'waiting' ? <span className="text-muted-foreground flex items-center gap-1.5 text-xs"><Spinner className="size-3.5" /> {t('refWaiting')}</span>
           : <span data-stopped className="text-muted-foreground bg-muted-foreground/12 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium"><CirclePause className="size-3.5" /> {t('refStopped')}</span>}

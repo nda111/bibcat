@@ -1,5 +1,5 @@
-import { Button } from '@bibcat/ui/components/button'
-import { transitions } from '@bibcat/ui/motion'
+import { Button } from '@corecat/ui/components/button'
+import { transitions } from '@corecat/ui/motion'
 import { ShieldCheck, Square } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { t } from '../i18n'
