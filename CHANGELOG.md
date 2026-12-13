@@ -3,6 +3,17 @@
 What changed in each release of bibcat. The web app, the extension and the server plugin have one version together. The full notes,
 with how to install and update, are on [GitHub Releases](https://github.com/nda111/bibcat/releases).
 
+## 2.0.1 (2026-12-14)
+
+**Fixed**
+
+- PDFs attached in a browser now reach your server whenever they can: as bibcat opens connected, when it's back from offline, a few
+  minutes on, and right after they're attached, trying again until they're there. Those attached before connecting are sent too.
+  Account says how many are still to go, with Send now.
+- A PDF attached to a reference in a shared collection can be opened by the others in it.
+- A PDF that's neither in this browser nor on your server no longer just fails in pdfcat: the paper is opened from where it's published
+  (its address or DOI) instead, and that's said.
+
 ## 2.0.0 (2026-12-13)
 
 bibcat made on the CSW Studio apps' shared core ([corecat](https://github.com/nda111/corecat)), with the same tools and the same look as

@@ -262,7 +262,7 @@ export function App() {
   // In pdfcat: its PDF, handed to pdfcat's page; with none, where it's published, by pdfcat where it can be asked (pdfcat.ts)
   const pdfcatOf = (it: Item) => {
     const pdf = it.files.find((f) => /\.pdf$/i.test(f.name)), url = paperAt(it.csl)
-    if (pdf) return () => openInPdfcat(pdf)
+    if (pdf) return () => openInPdfcat(pdf, url)
     if (url && pdfcatOpen) return () => void openPaperInPdfcat(url)
   }
   const itemsOf = (ids: Iterable<string>) => [...ids].map((id) => library.items.get(id)).filter((i): i is Item => !!i)

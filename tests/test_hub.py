@@ -140,6 +140,9 @@ try:
 
         # a third browser, with a library of its own, meeting boss's: asked; imported, in a collection of its own
         c = browse(); c.take(str(ROOT / 'tests/files/refs.bib')); expect(c.items).to_have_count(3)
+        # (a PDF attached here before it's ever connected: sent once it is)
+        c.items.filter(has_text='Deep Learning').click(); c.details.locator('input[type=file]').set_input_files([{'name': 'before.pdf', 'mimeType': 'application/pdf', 'buffer': b'%PDF-1.4\n% attached before connecting\n%%EOF'}])
+        expect(c.details.get_by_role('button', name='before.pdf', exact=True)).to_be_visible()
         connect(c, 'boss', then=lambda: expect(c.page.locator('#first-connect')).to_contain_text('참고문헌 3개, 컬렉션 0개', timeout=15_000))
         first = c.page.locator('#first-connect'); expect(first).to_contain_text('참고문헌 3개, 컬렉션 1개')
         c.shot('hub-first')
@@ -147,6 +150,7 @@ try:
         expect(c.page.get_by_text('이 브라우저의 참고문헌을 계정의 새 컬렉션에 넣었습니다')).to_be_visible()
         _, colls = until(state, lambda s: any(x['name'] == '이 브라우저에서 가져옴' for x in s[1].values()))
         until(state, lambda s: len(s[0]) == 6)
+        until(lambda: boss.get('/api/bibcat/files').json()['files'], lambda f: len(f) == 2)  # (before.pdf: there now)
         expect(a.page.locator('[data-section=collection]', has_text='이 브라우저에서 가져옴')).to_be_visible(timeout=15_000); expect(a.items).to_have_count(6, timeout=15_000)
 
         # pdfcat, through the server: a paper at an address opened in it from the menu (its "Open in pdfcat"), no tab opened
@@ -186,6 +190,19 @@ try:
         offered.get_by_role('button', name='1개 추가').click(); expect(d.items.filter(has_text='Attention')).to_have_count(1)
         d.page.click('#btn-mail'); expect(row.locator('.mail-answer')).to_have_text('추가함'); d.page.click('#mail-close')
 
+        # a PDF whose sending fails once (the server not reached just then): said in Account, sent again a while on, by itself
+        files = idb_files = lambda x: x.page.evaluate("new Promise((done) => { const r = indexedDB.open('bibcat'); r.onsuccess = () => { const g = r.result.transaction('files').objectStore('files').count(); g.onsuccess = () => done(g.result) } })")
+        fails = []
+        def once(route):
+            if route.request.method == 'PUT' and not fails: fails.append(1); return route.abort()
+            route.continue_()
+        b.page.context.route(re.compile(r'.*/api/bibcat/files/[0-9a-f]{64}$'), once)
+        b.items.filter(has_text='Deep Learning, the book').first.click()
+        b.details.locator('input[type=file]').set_input_files([{'name': 'retried.pdf', 'mimeType': 'application/pdf', 'buffer': b'%PDF-1.4\n% sent again\n%%EOF'}])
+        b.account.click(); expect(b.page.locator('#account-unsent')).to_contain_text('1개', timeout=15_000); b.page.keyboard.press('Escape')
+        until(lambda: boss.get('/api/bibcat/files').json()['files'], lambda f: len(f) == 3, seconds=40); assert fails
+        b.account.click(); expect(b.page.locator('#account-unsent')).to_have_count(0, timeout=15_000); b.page.keyboard.press('Escape')
+
         # a collection shared: boss's "공동 연구", with a reference filed only there (it goes with it) and one filed elsewhere too (copied)
         b.page.get_by_role('button', name='새 컬렉션').click(); n = b.page.get_by_role('textbox', name='이름 바꾸기'); n.fill('공동 연구'); n.press('Enter')
         joint = b.page.locator('[data-section=collection]', has_text='공동 연구'); expect(joint).to_be_visible()
@@ -213,6 +230,9 @@ try:
         invite.locator('.mail-accept').click(); expect(invite.locator('.mail-answer')).to_have_text('수락함'); d.page.click('#mail-close')
         theirs = d.page.locator('[data-received] [data-section=collection]', has_text='공동 연구'); expect(theirs).to_be_visible(timeout=15_000)
         theirs.click(); expect(d.items).to_have_count(2, timeout=15_000); expect(d.page.locator('h1 .ws-readonly')).to_contain_text('편집 가능')
+        # (its PDF, attached by boss: cat has it too, from boss's files on the server, as the share's data names it)
+        d.items.filter(has_text='Deep Learning, the book').click(); d.details.get_by_role('button', name='retried.pdf', exact=True).click()
+        until(lambda: idb_files(d), lambda n: n >= 1)
         # what one changes, the other has
         d.items.filter(has_text='BERT').click(); f = d.details.locator('[data-field=title]'); f.fill('BERT, shared'); f.press('Tab')
         joint.click(); expect(b.items.filter(has_text='BERT, shared')).to_have_count(1, timeout=15_000)
@@ -246,5 +266,7 @@ finally:
     server.terminate(); server.wait(10); hub_srv.shutdown(); web.shutdown()
 # (the hub's iframe and the server's pages ask for what a test hub and server haven't: their 404s, in the console, aren't bibcat's)
 problems = [m for m in problems if not m.startswith('Failed to load resource: the server responded with a status of 404')]
+# (the one PDF's sending made to fail, as the test does, once)
+if problems.count('Failed to load resource: net::ERR_FAILED') == 1: problems.remove('Failed to load resource: net::ERR_FAILED')
 assert not problems, problems
 print('all passed')

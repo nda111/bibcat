@@ -12,6 +12,7 @@
 // PDFs and the undo history with it, and what was kept aside of the account's; the changes it made here and hadn't sent are kept under
 // its id (corecat's Kept.held) and sent when that account signs in again, never to another. What's made then is this browser's own, as
 // before it was ever connected. The hub not reached (offline) is not a sign-out: nothing is cleared.
+import { useSyncExternalStore } from 'react'
 import { createSync, LATER, type Kept } from '@corecat/client/sync'
 import { askFirst, type FirstChoice } from '@corecat/ui/first-connect'
 import { createAside, type Aside as AsideOf } from '@corecat/client/aside'
@@ -163,6 +164,10 @@ export async function useAside(id: string) {
 export const sizeOf = (c: Copy) => ({ items: c.items.filter((i) => !i.trashed).length, collections: c.collections.length })
 
 // ---------- files ----------
+// The PDFs attached: kept here (IndexedDB, by their SHA-256) and on the server, for the account's other browsers (and the others in a
+// shared collection: the plugin lets them have one there). What the server hasn't yet is sent whenever it can be: once the library is in
+// step (each time: as the page opens, back from offline, a server reached again), as one's attached, and a while on, again and again,
+// until it's there (a little longer each time it fails). How many are still to go, and whether it's failing, is told (useUnsent).
 const FILES = '/api/bibcat/files'
 const connected = () => !!conn.hub.state.server && !!conn.hub.state.user && engine.status !== 'off'
 /** A file from the server, if it has it */
@@ -173,25 +178,56 @@ export async function fetchFile(hash: string) {
     return r.status < 300 && r.body instanceof Blob ? r.body : null
   } catch { return null }
 }
-/** One kept here: to the server too */
-export async function sendFile(hash: string, blob: Blob) {
-  if (!connected()) return
-  try {
-    const r = await conn.hub.upload(`${FILES}/${hash}`, blob, { type: 'application/octet-stream' })
-    if (r.status >= 300) console.warn(`sync: ${hash} not sent: ${r.status}`)
-  } catch (e) { console.warn(e) }
+
+type Unsent = { n: number; failing: boolean }
+let unsent: Unsent = { n: 0, failing: false }
+const told = new Set<() => void>()
+const tellUnsent = (u: Unsent) => { if (u.n !== unsent.n || u.failing !== unsent.failing) { unsent = u; told.forEach((f) => f()) } }
+/** The PDFs kept here that the server hasn't yet, and whether sending them keeps failing */
+export const useUnsent = () => useSyncExternalStore((f) => { told.add(f); return () => { told.delete(f) } }, () => unsent)
+
+let sending: Promise<void> | null = null, again = false, tries = 0, retry = 0
+/** What the server hasn't of what's kept here, sent (one at a time; asked meanwhile: once more after) */
+export function sendFiles(): Promise<void> {
+  if (sending) { again = true; return sending }
+  sending = (async () => {
+    try {
+      do {
+        again = false
+        if (!connected()) return
+        const { files } = await conn.api<{ files: { hash: string }[] }>('GET', FILES)
+        const there = new Set(files.map((f) => f.hash))
+        const wanted = new Set([...libraryStore.get().items.values()].flatMap((i) => i.files.map((f) => f.hash)).filter((h) => !there.has(h)))
+        let left = 0, failed = 0
+        for (const hash of wanted) {
+          const blob = await read<Blob>('files', hash).catch(() => undefined)
+          if (!blob) continue // (not here either: another browser of the account's has it, and sends it)
+          left++
+          try {
+            const r = await conn.hub.upload(`${FILES}/${hash}`, blob, { type: 'application/octet-stream' })
+            if (r.status < 300) { left--; continue }
+            console.warn(`sync: a PDF not sent (${r.status})`)
+          } catch (e) { console.warn('sync: a PDF not sent:', e) }
+          failed++
+        }
+        clearTimeout(retry)
+        if (failed) {
+          // (again a while on, longer each time: 15 s, 30 s, … 5 min)
+          tries++
+          retry = window.setTimeout(() => void sendFiles(), Math.min(300_000, 15_000 * 2 ** (tries - 1)))
+        } else tries = 0
+        tellUnsent({ n: left, failing: tries >= 3 })
+      } while (again)
+    } catch (e) {
+      console.warn('sync: the server\'s PDFs not asked:', e)
+      clearTimeout(retry)
+      retry = window.setTimeout(() => void sendFiles(), 30_000)
+    } finally { sending = null }
+  })()
+  return sending
 }
-/** Those of the library kept here that the server hasn't yet (made while it couldn't be reached, say) */
-async function sendFiles() {
-  try {
-    const { files } = await conn.api<{ files: { hash: string }[] }>('GET', FILES)
-    const there = new Set(files.map((f) => f.hash))
-    for (const item of libraryStore.get().items.values()) for (const f of item.files) {
-      if (there.has(f.hash)) continue
-      const blob = await read<Blob>('files', f.hash).catch(() => undefined)
-      if (blob) { await sendFile(f.hash, blob); there.add(f.hash) }
-    }
-  } catch (e) {
-    console.warn(e)
-  }
-}
+/** One attached here: to the server as soon as it can be (and the rest that wait with it) */
+export const sendFile = (_hash: string, _blob: Blob) => void sendFiles()
+// (each time the library's in step: as it opens, back from offline or from a server not reached; and every few minutes besides)
+engine.on((s) => { if (s === 'synced') void sendFiles() })
+if (typeof window !== 'undefined') setInterval(() => void sendFiles(), 5 * 60_000)

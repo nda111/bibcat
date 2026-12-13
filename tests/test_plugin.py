@@ -38,6 +38,20 @@ c.post('/api/core/admin/users', json={'username': 'cat', 'password': PASSWORD})
 other = TestClient(c.app, follow_redirects=False, client=('127.0.0.1', 50001)); other.post('/api/core/login', json={'username': 'cat', 'password': PASSWORD})
 assert other.get(f'/api/bibcat/files/{h}').status_code == 404 and other.get('/api/bibcat/files').json() == {'files': []}
 assert c.delete(f'/api/bibcat/files/{h}').json() == {'ok': True} and c.get(f'/api/bibcat/files/{h}').status_code == 404 and c.get('/api/bibcat/files').json() == {'files': []}
+# a PDF in a shared collection: the others in it may have it (the share's data names it), no one else may, hash or not
+shared = b'%PDF-1.7 shared paper'; sh = hashlib.sha256(shared).hexdigest()
+assert c.put(f'/api/bibcat/files/{sh}', content=shared).status_code == 200
+assert other.get(f'/api/bibcat/files/{sh}').status_code == 404  # (not shared yet)
+body = {'items': [{'id': 'r1', 'csl': {'title': 'Shared'}, 'collections': ['k1'], 'files': [{'hash': sh, 'name': 'shared.pdf', 'size': len(shared)}]}],
+        'collections': [{'id': 'k1', 'name': 'Together', 'parent': None}]}
+sid = c.post('/api/bibcat/sync/shares', json={'root': 'k1', 'body': body, 'name': 'Together'}).json()['id']
+c.post(f'/api/bibcat/shares/{sid}/invites', json={'username': 'cat', 'role': 'viewer'}).raise_for_status()
+invite = [m for m in other.get('/api/bibcat/mail').json()['mail'] if m['kind'] == 'invite'][0]
+other.post(f"/api/bibcat/mail/{invite['id']}/answer", json={'accept': True}).raise_for_status()
+assert other.get(f'/api/bibcat/files/{sh}').content == shared
+c.post('/api/core/admin/users', json={'username': 'dog', 'password': 'correct horse'})
+stranger = TestClient(c.app, follow_redirects=False, client=('127.0.0.1', 50003)); stranger.post('/api/core/login', json={'username': 'dog', 'password': 'correct horse'})
+assert stranger.get(f'/api/bibcat/files/{sh}').status_code == 404
 # references sent to another account: corecat's app mail, in their mailbox (not anyone else's), answered 'added' as they add them
 works = [{'type': 'article-journal', 'title': 'Attention Is All You Need', 'DOI': '10.5555/3295222.3295349'}]
 assert c.post('/api/bibcat/mail/send', json={'to': 'nobody', 'body': {'works': works}}).status_code == 404

@@ -1,6 +1,6 @@
 import { Button } from '@corecat/ui/components/button'
 import { Select } from '@corecat/ui/components/select'
-import { openInPdfcat } from './pdfcat'
+import { openInPdfcat, paperAt } from './pdfcat'
 import { PdfcatMark } from './icons'
 import { transitions } from '@corecat/ui/motion'
 import { cn } from 'cn'
@@ -209,7 +209,7 @@ export function Details({ item, onCite, onClose }: { item: Item; onCite: () => v
                     <button type="button" className="hover:text-primary flex min-w-0 flex-1 items-center gap-2 text-left transition-colors" onClick={() => void openFile(f)}>
                       {/\.pdf$/i.test(f.name) ? <FileText className="text-primary size-4 shrink-0" /> : <File className="text-primary size-4 shrink-0" />} <span className="truncate">{f.name}</span>
                     </button>
-                    {/\.pdf$/i.test(f.name) && <Button variant="ghost" size="xs" data-pdfcat title={t('openInPdfcat')} className="text-muted-foreground hover:text-primary h-6 gap-1 px-1.5 text-xs" onClick={() => openInPdfcat(f)}><PdfcatMark className="size-3.5" /> pdfcat</Button>}
+                    {/\.pdf$/i.test(f.name) && <Button variant="ghost" size="xs" data-pdfcat title={t('openInPdfcat')} className="text-muted-foreground hover:text-primary h-6 gap-1 px-1.5 text-xs" onClick={() => openInPdfcat(f, paperAt(item.csl))}><PdfcatMark className="size-3.5" /> pdfcat</Button>}
                     <span className="text-muted-foreground text-xs tabular-nums">{f.size < 1e6 ? `${Math.max(1, Math.round(f.size / 1e3))} KB` : `${(f.size / 1e6).toFixed(1)} MB`}</span>
                     <Button variant="ghost" size="icon-xs" aria-label={t('detach', { name: f.name })} onClick={() => changeItems([item.id], (i) => ({ files: i.files.filter((x) => x.hash !== f.hash) }))}><X /></Button>
                   </div>

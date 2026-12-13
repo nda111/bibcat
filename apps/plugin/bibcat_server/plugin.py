@@ -3,7 +3,8 @@
 - the library, synced by the server's engine (sync=True: /api/bibcat/sync/...). Its form is bibcat 0.1's as it was: a whole copy
   is {items, collections}, each change {kind: 'item' | 'collection', id, value (null: taken away)};
 - the PDFs attached to an account's references (/api/bibcat/files...), kept as they are sent, each under its SHA-256 (what the
-  library knows it by), in the data folder (bibcat/files/<account>/), apart from the database. Only the account can read them;
+  library knows it by), in the data folder (bibcat/files/<account>/), apart from the database. Only the account can read them, and the
+  others in a collection it shares, for the PDFs that collection's references have;
 - references sent from one account to another: corecat's app mail (/api/bibcat/mail/send, { works }: corecat 1.3.0), added to the
   library only as the one they're sent to chooses (in the mailbox);
 - `add` on the bus ({works: CSL-JSON[]}: references put in the library, pdfcat's), answered by a bibcat page of the account's
@@ -108,10 +109,30 @@ async def put_file(name: str, user, request, core):
     return {'hash': name, 'bytes': size}
 
 
+def shared_file(core, uid, name) -> Path | None:
+    """A PDF another member attached to a reference in a collection shared with this account: one the share's data names (its copy, or a
+    change since), from any of its members' files. (Not one the account merely knows the hash of: it has to be in a share it's in)"""
+    rows = core.db.q("""select distinct m2.user_id from share_members m1 join shares s on s.id = m1.share_id and s.app = 'bibcat'
+                        join share_members m2 on m2.share_id = s.id
+                        where m1.user_id = ? and (exists (select 1 from share_snapshots x where x.share_id = s.id and instr(x.body, ?) > 0)
+                                                  or exists (select 1 from share_ops o where o.share_id = s.id and instr(o.body, ?) > 0))""",
+                     uid, name, name)
+    for r in rows:
+        f = files_of(core, r['user_id']) / name
+        if f.is_file():
+            return f
+    return None
+
+
 @app.route.get('/files/{name}')
 def get_file(name: str, user, core):
+    """One of the account's PDFs; or one a shared collection it's in has, attached by another member"""
+    if not FILE_NAME.match(name):
+        raise HTTPException(404)
     f = files_of(core, user['id']) / name
-    if not FILE_NAME.match(name) or not f.is_file():
+    if not f.is_file():
+        f = shared_file(core, user['id'], name)
+    if not f:
         raise HTTPException(404)
     return FileResponse(f, media_type='application/pdf', headers={'Cache-Control': 'private, max-age=31536000, immutable'})
 

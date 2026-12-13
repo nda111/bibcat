@@ -5,7 +5,10 @@ import { toast } from 'sonner'
 import { AccountButton as CorecatButton, AccountDialog as CorecatDialog } from '@corecat/ui/account'
 import { FirstConnectHost, KeptAside, type Nouns } from '@corecat/ui/first-connect'
 import { connect, hubName, manageUrl, photo, useConn } from './hub'
-import { askAgain, firstDone, kept, sizeOf, useAside, type Copy } from './sync'
+import { askAgain, firstDone, kept, sendFiles, sizeOf, useAside, useUnsent, type Copy } from './sync'
+import { Button } from '@corecat/ui/components/button'
+import { FileUp } from 'lucide-react'
+import { cn } from 'cn'
 import { currentLang, t, useLang } from './i18n'
 import { Logo } from './icons'
 
@@ -21,6 +24,7 @@ export function AccountDialog({ open, onClose }: { open: boolean; onClose: () =>
     <>
       <CorecatDialog open={open} onClose={onClose} conn={conn} lang={lang} app="bibcat" logo={<Logo className="text-primary size-[22px] shrink-0" />}
         intro={t('accountIntro')} photo={photo} onConnect={connect} hubName={hubName()} manageUrl={manageUrl()} onAskAgain={() => { onClose(); void askAgain() }} sync>
+        <Unsent />
         <KeptAside store={kept} lang={lang} nouns={nouns()} words={own()} size={sizeText}
           use={(a) => useAside(a.id).then(() => { toast.success(t(a.kind === 'browser' ? 'firstDone_import' : 'asideBack')) })} />
       </CorecatDialog>
@@ -33,4 +37,17 @@ export function AccountDialog({ open, onClose }: { open: boolean; onClose: () =>
 export function AccountButton({ onOpen }: { onOpen: () => void }) {
   const conn = useConn()
   return <CorecatButton conn={conn} lang={currentLang()} photo={photo} onOpen={onOpen} className="text-muted-foreground w-full justify-start gap-2.5 px-3!" labelClassName="min-w-0 flex-1 truncate text-left" />
+}
+
+/** The PDFs kept here that the server hasn't yet (it's tried again by itself): how many, said, and sent again at once if asked */
+function Unsent() {
+  const u = useUnsent(), conn = useConn()
+  if (!conn.hub.server || !u.n) return null
+  return (
+    <div id="account-unsent" data-failing={u.failing || undefined} className={cn('flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm', u.failing && 'text-destructive')}>
+      <FileUp className="size-4 shrink-0" />
+      <span className="min-w-0 flex-1 break-keep">{t(u.failing ? 'unsentFailing' : 'unsent', { n: String(u.n) })}</span>
+      <Button size="sm" variant="outline" onClick={() => void sendFiles()}>{t('unsentAgain')}</Button>
+    </div>
+  )
 }
