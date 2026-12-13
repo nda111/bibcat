@@ -59,6 +59,11 @@ export function sorted(items: Item[], sort: Sort, numbers: Map<string, number>) 
 
 const typeName = (type: string) => { try { return t(`type_${type}` as TextKey) } catch { return type } }
 const line = dropLine('bg-primary/70 h-[3px] rounded-full')
+// (one going: it fades, and the room it had closes up as it goes, not at once after: those after it come up, or, scrolled to the end,
+// those before it down, smoothly; the list's height and so where it's scrolled to change little by little)
+// One coming (back, as Ctrl+Z brings it) opens its room the same way, so the rows around it move over rather than jump.
+const COME = { initial: { opacity: 0, y: -6, height: 0 }, animate: { opacity: 1, y: 0, height: 'auto' } }
+const GONE = { opacity: 0, height: 0, transition: { ...transitions.base, opacity: transitions.fast, x: transitions.fast } }
 const FADE = 'overflow-hidden whitespace-nowrap [mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)]'
 
 type Props = {
@@ -365,7 +370,7 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, so
                   <div ref={list} role="listbox" aria-multiselectable aria-label={t('references')} tabIndex={0} onKeyDown={key} className={cn('relative flex flex-col pt-1 outline-none', online ? 'pb-2' : 'min-h-full pb-16')}>
                     <AnimatePresence initial={shownOnce.current}>
                       {folders.map(({ collection: c, count }) => (
-                        <motion.div key={`f ${c.id}`} layout="position" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, transition: transitions.fast }} transition={transitions.base}>
+                        <motion.div key={`f ${c.id}`} layout="position" {...COME} exit={GONE} className="overflow-hidden" transition={transitions.base}>
                           <ActionMenu groups={folderMenu(c)}>
                             <div
                               data-folder={c.id} data-drop={`collection ${c.id}`} role="button" tabIndex={-1} onClick={() => onFolder(c.id)} style={grid} data-easing={!resizing || undefined}
@@ -383,7 +388,7 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, so
                       {items.map((i) => {
                         const on = picked.has(i.id), source = i.csl['container-title'] ?? i.csl.publisher ?? ''
                         return (
-                          <motion.div key={i.id} layout="position" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: -24, transition: transitions.fast }} transition={{ ...transitions.base, layout: transitions.base }}>
+                          <motion.div key={i.id} layout="position" {...COME} exit={{ ...GONE, x: -24 }} className="overflow-hidden" transition={{ ...transitions.base, layout: transitions.base }}>
                             <div data-item={i.id} onPointerEnter={(e) => tip.enter(e, i)} onPointerMove={(e) => tip.move(e, i)} onPointerLeave={tip.leave} data-easing={!resizing || undefined} data-elsewhere={changedElsewhere(i.id) ? String(i.modified) : undefined} role="option" aria-selected={on} onPointerDown={(e) => grab(e, i.id)} style={grid} className={rowClass(on)}>
                               {compact ? (
                                 <>

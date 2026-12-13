@@ -19,7 +19,7 @@ def recorded(url):
     if re.match(r'https://api\.crossref\.org/works\?query', url): return (FILES / 'crossref-search.json').read_text()
     if re.match(r'https://api\.semanticscholar\.org/graph/v1/paper/search\?', url): return (FILES / 'semantic-search.json').read_text()
     m = re.match(r'https://api\.(crossref|datacite)\.org/(?:works/|dois/application/vnd\.citationstyles\.csl\+json/)([^?]+?)(?:/transform/.*)?$', url)
-    if not m: return None
+    if not m or (m[1] == 'crossref' and '/transform/' not in url): return None  # (what's kept is CSL, as the transform gives it; not the API's own form)
     from urllib.parse import unquote
     name = f'{m[1]}-{unquote(m[2]).replace("/", "-")}.json'.lower()  # (DOIs: either case, as the registries take them)
     f = next((f for f in FILES.iterdir() if f.name.lower() == name), None)
