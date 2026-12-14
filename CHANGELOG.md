@@ -3,6 +3,12 @@
 What changed in each release of bibcat. The web app, the extension and the server plugin have one version together. The full notes,
 with how to install and update, are on [GitHub Releases](https://github.com/nda111/bibcat/releases).
 
+## 2.0.3 (2026-12-14)
+
+**Fixed**
+
+- The Cite and Export dialogs keep what they show as they close, instead of going empty ("Cite 0") while they fade out.
+
 ## 2.0.2 (2026-12-14)
 
 **Changed**

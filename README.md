@@ -21,8 +21,8 @@ Add it in one click, check its references, and have your library everywhere you 
 </p>
 
 <p align="center"><picture>
-<source media="(prefers-color-scheme: dark)" srcset="docs/library-dark.png">
-<img src="docs/library.png" width="860" alt="bibcat's library: nineteen well-known papers listed with their authors, years, venues and tags, collections and tags in the sidebar">
+<source media="(prefers-color-scheme: dark)" srcset="docs/demo-dark.webp">
+<img src="docs/demo-light.webp" width="860" alt="bibcat in use: a library searched, a reference's citation copied in IEEE style, and a reference dragged into a collection">
 </picture></p>
 
 ---
@@ -125,11 +125,10 @@ commit, and push the tag `v<version>`. GitHub builds the extension's zip and the
 
 ## Licence
 
-© 2026 Yu Geunhyeok. [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only).
+© 2026 Yu Geunhyeok. [AGPL-3.0-only](LICENSE).
 
-Anyone may use, change and distribute it. Who distributes a changed version, or offers it as a service over a
-network, has to publish its source under the same licence. What you keep in bibcat, and what you export from it,
-comes with no conditions at all.
+Anyone may use, change and distribute it. Who distributes a changed version, or offers it as a service over a network, has to
+publish its source under the same licence. What you keep in bibcat, and what you export from it, comes with no conditions at all.
 
 The name bibcat and its logo are not given by this licence: a changed version that's distributed has another name and logo.
 

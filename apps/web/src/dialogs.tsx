@@ -103,7 +103,15 @@ export async function copyCitation(items: Item[]) {
 }
 
 /** As a bibliography in a style, or as cited in the text: copied */
-export function CiteDialog({ items, onClose }: { items: Item[] | null; onClose: () => void }) {
+/** What a dialog shows: as it's given, and, once it's closing (given none), the last it was given, so it fades out as it was, not empty */
+function useHeld<T>(now: T | null): T | null {
+  const last = useRef(now)
+  if (now) last.current = now
+  return now ?? last.current
+}
+
+export function CiteDialog({ items: given, onClose }: { items: Item[] | null; onClose: () => void }) {
+  const items = useHeld(given)
   const [style, setStyle] = useKept<Style>('style', 'apa')
   const made = useMemo(() => {
     if (!items?.length) return null
@@ -120,7 +128,7 @@ export function CiteDialog({ items, onClose }: { items: Item[] | null; onClose: 
     }
   }
   return (
-    <Dialog open={!!items} onOpenChange={(now) => { if (!now) onClose() }}>
+    <Dialog open={!!given} onOpenChange={(now) => { if (!now) onClose() }}>
       <DialogContent data-cite className="sm:max-w-2xl">
         <DialogHeader><DialogTitle>{t('citeTitle', { n: String(items?.length ?? 0) })}</DialogTitle><DialogDescription className="sr-only">{t('citeTitle', { n: String(items?.length ?? 0) })}</DialogDescription></DialogHeader>
         <Pills label={t('style')} value={style} onChange={setStyle} options={STYLES} />
@@ -136,10 +144,11 @@ export function CiteDialog({ items, onClose }: { items: Item[] | null; onClose: 
 }
 
 /** Downloads them, in a format another program reads */
-export function ExportDialog({ items, name, onClose }: { items: Item[] | null; name: string; onClose: () => void }) {
+export function ExportDialog({ items: given, name, onClose }: { items: Item[] | null; name: string; onClose: () => void }) {
+  const items = useHeld(given)
   const [as, setAs] = useKept<Format>('export', 'bibtex')
   function save() {
-    if (!items) return
+    if (!given || !items) return
     const f = FORMATS.find((x) => x.value === as)!, a = document.createElement('a')
     a.href = URL.createObjectURL(new Blob([write(items, as, libraryStore.get().collections)], { type: f.type }))
     a.download = `${name.replace(/[\\/:*?"<>|]/g, '_') || 'bibcat'}.${f.ext}`
@@ -150,7 +159,7 @@ export function ExportDialog({ items, name, onClose }: { items: Item[] | null; n
     onClose()
   }
   return (
-    <Dialog open={!!items} onOpenChange={(now) => { if (!now) onClose() }}>
+    <Dialog open={!!given} onOpenChange={(now) => { if (!now) onClose() }}>
       <DialogContent data-export className="sm:max-w-md">
         <DialogHeader><DialogTitle>{t('exportTitle', { n: String(items?.length ?? 0) })}</DialogTitle><DialogDescription className="break-keep">{t('exportText')}</DialogDescription></DialogHeader>
         <Pills label={t('format')} value={as} onChange={setAs} options={FORMATS} />
