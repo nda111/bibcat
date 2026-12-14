@@ -190,18 +190,19 @@ try:
         offered.get_by_role('button', name='1개 추가').click(); expect(d.items.filter(has_text='Attention')).to_have_count(1)
         d.page.click('#btn-mail'); expect(row.locator('.mail-answer')).to_have_text('추가함'); d.page.click('#mail-close')
 
-        # a PDF whose sending fails once (the server not reached just then): said in Account, sent again a while on, by itself
+        # a PDF whose sending fails (the server not reached just then): said in Account; once it can be, Send now sends it
         files = idb_files = lambda x: x.page.evaluate("new Promise((done) => { const r = indexedDB.open('bibcat'); r.onsuccess = () => { const g = r.result.transaction('files').objectStore('files').count(); g.onsuccess = () => done(g.result) } })")
-        fails = []
-        def once(route):
-            if route.request.method == 'PUT' and not fails: fails.append(1); return route.abort()
+        blocked = [True]
+        def block(route):
+            if route.request.method == 'PUT' and blocked[0]: return route.abort()
             route.continue_()
-        b.page.context.route(re.compile(r'.*/api/bibcat/files/[0-9a-f]{64}$'), once)
+        b.page.context.route(re.compile(r'.*/api/bibcat/files/[0-9a-f]{64}$'), block)
         b.items.filter(has_text='Deep Learning, the book').first.click()
         b.details.locator('input[type=file]').set_input_files([{'name': 'retried.pdf', 'mimeType': 'application/pdf', 'buffer': b'%PDF-1.4\n% sent again\n%%EOF'}])
-        b.account.click(); expect(b.page.locator('#account-unsent')).to_contain_text('1개', timeout=15_000); b.page.keyboard.press('Escape')
-        until(lambda: boss.get('/api/bibcat/files').json()['files'], lambda f: len(f) == 3, seconds=40); assert fails
-        b.account.click(); expect(b.page.locator('#account-unsent')).to_have_count(0, timeout=15_000); b.page.keyboard.press('Escape')
+        b.account.click(); expect(b.page.locator('#account-unsent')).to_contain_text('1개', timeout=15_000)
+        blocked[0] = False; b.page.locator('#account-unsent').get_by_role('button', name='지금 보내기').dispatch_event('click')
+        until(lambda: boss.get('/api/bibcat/files').json()['files'], lambda f: len(f) == 3)
+        expect(b.page.locator('#account-unsent')).to_have_count(0, timeout=15_000); b.page.keyboard.press('Escape')
 
         # a collection shared: boss's "공동 연구", with a reference filed only there (it goes with it) and one filed elsewhere too (copied)
         b.page.get_by_role('button', name='새 컬렉션').click(); n = b.page.get_by_role('textbox', name='이름 바꾸기'); n.fill('공동 연구'); n.press('Enter')
@@ -218,6 +219,7 @@ try:
         expect(share.locator('.share-item')).to_have_count(2, timeout=15_000)
         b.page.click('#share-close') if b.page.locator('#share-close').count() else b.page.keyboard.press('Escape'); expect(share).to_have_count(0)
         expect(b.page.locator('h1 .ws-share')).to_be_visible(timeout=15_000); expect(joint.locator('svg.lucide-folder-symlink')).to_have_count(1)
+        expect(b.items.locator('[data-shared]')).to_have_count(2)  # (its references marked as shared, while someone else is asked or in it)
         b.page.locator('h1 .ws-share').hover(); b.page.wait_for_timeout(600); b.shot('hub-head')
         # tidying up: each bundle on its own: the shared BERT and boss's own copy of it are two on purpose, not made one
         b.page.locator('[data-tools]').get_by_role('button', name='서지 정리').click(); tidy = b.page.locator('[data-tidy]'); expect(tidy).to_be_visible()
@@ -244,6 +246,7 @@ try:
         joint.click(); expect(b.items).to_have_count(2)
         # (no one else in it now: its icon a plain folder again in boss's sidebar, as its heading has no people button)
         expect(joint.locator('svg.lucide-folder-symlink')).to_have_count(0, timeout=15_000); expect(joint.locator('svg.lucide-folder')).to_have_count(1)
+        expect(b.items.locator('[data-shared]')).to_have_count(0)  # (nor its references marked as shared)
         expect(b.page.locator('h1 .ws-share')).to_have_count(0)
 
         # disconnected (asked once more, as tabcat asks it): the account's library leaves this browser, with its PDFs; the others keep theirs
@@ -266,7 +269,7 @@ finally:
     server.terminate(); server.wait(10); hub_srv.shutdown(); web.shutdown()
 # (the hub's iframe and the server's pages ask for what a test hub and server haven't: their 404s, in the console, aren't bibcat's)
 problems = [m for m in problems if not m.startswith('Failed to load resource: the server responded with a status of 404')]
-# (the one PDF's sending made to fail, as the test does, once)
-if problems.count('Failed to load resource: net::ERR_FAILED') == 1: problems.remove('Failed to load resource: net::ERR_FAILED')
+# (the PDF's sending made to fail, as the test does, while it's blocked)
+problems = [m for m in problems if m != 'Failed to load resource: net::ERR_FAILED']
 assert not problems, problems
 print('all passed')

@@ -3,6 +3,31 @@
 What changed in each release of bibcat. The web app, the extension and the server plugin have one version together. The full notes,
 with how to install and update, are on [GitHub Releases](https://github.com/nda111/bibcat/releases).
 
+## 2.0.2 (2026-12-14)
+
+**Changed**
+
+- References in a shared collection are marked in a column of their own ("Shared", beside "Checked"), so every title starts in the
+  same place; on a phone, the mark stays before the title.
+
+**Fixed**
+
+- The shared mark (in the list, and the collection's icon) shows only while someone else is in the collection or asked: one whose
+  sharing ended, or that everyone else left, is unmarked.
+
+## 2.0.2 (2026-12-14)
+
+**Changed**
+
+- References in a shared collection are marked in a column of their own ("Shared", beside "Checked"), so every title starts in the
+  same place; on a phone, the mark stays before the title.
+- On corecat 1.4.0: in the mailbox, an answered invite's buttons (and Add's) fade into the word.
+
+**Fixed**
+
+- The shared mark (in the list, and the collection's icon) shows only while someone else is in the collection or asked: one whose
+  sharing ended, or that everyone else left, is unmarked.
+
 ## 2.0.1 (2026-12-14)
 
 **Fixed**

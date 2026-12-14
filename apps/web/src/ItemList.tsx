@@ -4,7 +4,8 @@ import { ChangingText } from '@corecat/ui/components/changing-text'
 import { ScrollArea } from '@corecat/ui/components/scroll-area'
 import { press } from '@corecat/ui/lib/press'
 import { Appear, SectionHead } from './online'
-import { sharedIn } from './shares'
+import { live, sharedIn } from './shares'
+import { sharedWithOthers, useShareLive } from '@corecat/ui/share'
 import { transitions } from '@corecat/ui/motion'
 import { cn } from 'cn'
 import { ArrowUp, Check, ChevronRight, Columns3, Folder, Link2, MoveHorizontal, Paperclip, Users } from 'lucide-react'
@@ -21,10 +22,12 @@ import { t, type TextKey } from './i18n'
 import { authorsOf, changedElsewhere, rankOf, reorder, yearOf, type Collection, type Item } from './library'
 
 // ---- the columns: which are shown, how wide, kept in this browser
-export type Col = 'num' | 'check' | 'title' | 'authors' | 'year' | 'source' | 'tags' | 'type' | 'added' | 'files'
+export type Col = 'num' | 'check' | 'shared' | 'title' | 'authors' | 'year' | 'source' | 'tags' | 'type' | 'added' | 'files'
 const COLS: { id: Col; label: TextKey; width: number; min: number; value: (i: Item, n: number) => string | number }[] = [
   { id: 'num', label: 'colNum', width: 0, min: 22, value: (_, n) => n },
   { id: 'check', label: 'colCheck', width: 16, min: 16, value: (i) => { const v = checkedOf(i); return v ? VERDICTS.indexOf(v.own ?? v.result.verdict) : VERDICTS.length } },
+  // (in a collection shared with someone else: a mark, as the check's, in a column of its own; the titles all start where they do)
+  { id: 'shared', label: 'colShared', width: 16, min: 16, value: (i) => (i.share ? 0 : 1) },
   { id: 'title', label: 'colTitle', width: 0, min: 160, value: (i) => (i.csl.title ?? '').toLowerCase() },
   { id: 'authors', label: 'colAuthors', width: 180, min: 80, value: (i) => authorsOf(i.csl).toLowerCase() },
   { id: 'year', label: 'colYear', width: 60, min: 48, value: (i) => Number(yearOf(i.csl)) || 0 },
@@ -35,7 +38,7 @@ const COLS: { id: Col; label: TextKey; width: number; min: number; value: (i: It
   { id: 'files', label: 'attachments', width: 32, min: 32, value: (i) => i.files.length },
 ]
 export type Columns = { shown: Col[]; widths: Partial<Record<Col, number>>; seen?: Col[] }
-const KEY = 'bibcat:columns', DEFAULT_SEEN: Col[] = ['num', 'title', 'authors', 'year', 'source', 'tags', 'type', 'added', 'files'], DEFAULT: Columns = { shown: ['num', 'check', 'title', 'authors', 'year', 'source', 'tags', 'files'], widths: {} }
+const KEY = 'bibcat:columns', DEFAULT_SEEN: Col[] = ['num', 'title', 'authors', 'year', 'source', 'tags', 'type', 'added', 'files'], DEFAULT: Columns = { shown: ['num', 'check', 'shared', 'title', 'authors', 'year', 'source', 'tags', 'files'], widths: {} }
 function useColumns() {
   const [cols, set] = useState<Columns>(() => {
     try {
@@ -92,12 +95,12 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, so
   // (the numbers' only as wide as the most digits there are, with the arrow when it's sorted by them)
   const numWidth = Math.ceil(Math.max(textWidth(String(Math.max(9, items.length)), '12px'), textWidth('#', '500 12px') + (sort.by === 'num' ? 16 : 0)))
   // (fitted: each column as wide as the widest of what's shown in it now, and its heading; the title has what's left)
-  const [fit, setFit] = useKept<'fit' | 'set'>('columns-fit', 'set'), [room, setRoom] = useState(0), fitted = useMemo(() => (fit === 'fit' && !compact && room ? fittedWidths(items, shown.map((c) => c.id), room - numWidth - (shown.some((c) => c.id === 'check') ? 16 : 0) - (shown.some((c) => c.id === 'files') ? 32 : 0) - 12 * (shown.length - 1)) : null), [fit, compact, items, cols.shown.join(), room, numWidth])
+  const [fit, setFit] = useKept<'fit' | 'set'>('columns-fit', 'set'), [room, setRoom] = useState(0), fitted = useMemo(() => (fit === 'fit' && !compact && room ? fittedWidths(items, shown.map((c) => c.id), room - numWidth - (shown.some((c) => c.id === 'check') ? 16 : 0) - (shown.some((c) => c.id === 'shared') ? 16 : 0) - (shown.some((c) => c.id === 'files') ? 32 : 0) - 12 * (shown.length - 1)) : null), [fit, compact, items, cols.shown.join(), room, numWidth])
   // (the title's, while it goes from one kind of width to the other (a fraction of what's left, which can't be glided from or to): in px)
   const [titleHeld, setTitleHeld] = useState<number | null>(null)
   // (fitted: the title has what the others leave, in px, so that all of them glide as they change)
   const titleFitted = () => Math.max(COLS[2]!.min, Math.floor(room - shown.filter((c) => c.id !== 'title').reduce((sum, c) => sum + (fading.has(c.id) ? 0 : parseFloat(widthOf(c)) + (c.id === shown.at(-1)?.id ? 0 : 12)), 0) - 12))
-  const widthOf = (c: (typeof COLS)[number]): string => (c.id === 'title' ? (titleHeld !== null ? `${titleHeld}px` : fitted ? `${titleFitted()}px` : cols.widths.title ? `${cols.widths.title}px` : `minmax(${c.min}px,1fr)`) : c.id === 'num' ? `${numWidth}px` : c.id === 'check' ? '16px' : `${fitted?.[c.id] ?? cols.widths[c.id] ?? c.width}px`)
+  const widthOf = (c: (typeof COLS)[number]): string => (c.id === 'title' ? (titleHeld !== null ? `${titleHeld}px` : fitted ? `${titleFitted()}px` : cols.widths.title ? `${cols.widths.title}px` : `minmax(${c.min}px,1fr)`) : c.id === 'num' ? `${numWidth}px` : c.id === 'check' || c.id === 'shared' ? '16px' : `${fitted?.[c.id] ?? cols.widths[c.id] ?? c.width}px`)
   const [easing, setEasing] = useState(false), [menuFor, setMenuFor] = useState<Set<string> | null>(null)
   const tip = useItemTip(compact || moving)
   // (fitted anew: the columns glide to their new widths)
@@ -134,7 +137,7 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, so
       if (!turningOff) { setFit('fit'); setTitleHeld(null); return } // (fitted: in px already)
       setFit('set')
       // (as wide as it'll be: what the others leave it, as they'll be)
-      const others = COLS.filter((c) => cols.shown.includes(c.id) && c.id !== 'title').reduce((sum, c, k, all) => sum + (c.id === 'num' ? numWidth : c.id === 'check' ? 16 : (cols.widths[c.id] ?? c.width)) + (k === all.length - 1 ? 0 : 12), 0)
+      const others = COLS.filter((c) => cols.shown.includes(c.id) && c.id !== 'title').reduce((sum, c, k, all) => sum + (c.id === 'num' ? numWidth : c.id === 'check' || c.id === 'shared' ? 16 : (cols.widths[c.id] ?? c.width)) + (k === all.length - 1 ? 0 : 12), 0)
       setTitleHeld(cols.widths.title ?? Math.max(COLS[2]!.min, Math.floor(room - others - 12)))
       setTimeout(() => { setResizing(true); setTitleHeld(null); frame(() => setResizing(false)) }, 330)
     })
@@ -275,7 +278,7 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, so
   const head = (c: (typeof COLS)[number]) => {
     const on = sort.by === c.id
     // (the check's: no heading, nothing to sort or widen)
-    if (c.id === 'check') return <div key={c.id} data-col={c.id} aria-hidden style={cellStyle(c)} />
+    if (c.id === 'check' || c.id === 'shared') return <div key={c.id} data-col={c.id} aria-hidden style={cellStyle(c)} />
     return (
       <div key={c.id} data-col={c.id} style={cellStyle(c)} className="relative flex min-w-0 items-center">
         <button
@@ -317,13 +320,13 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, so
       case 'num': return <span data-number className="text-muted-foreground w-full cursor-ns-resize text-right text-xs tabular-nums select-none" onPointerDown={(e) => { if (e.button) return; e.stopPropagation(); sweep(e) }}>{numbers.get(i.id)}</span>
       case 'title': return (
         <span className="flex min-w-0 flex-1 items-center">
-          <SharedMark i={i} />
           {/* (room at its end for the fade: over the room, until it's too long, then over its words) */}
           <span className={cn('min-w-0 pr-5 font-medium', FADE, !i.csl.title && 'text-muted-foreground italic')}><ChangingText text={i.csl.title || t('untitled')} /></span>
           {/* (its address, opened from here) */}
           {i.csl.URL && <a data-url href={i.csl.URL} target="_blank" rel="noopener noreferrer" aria-label={t('openUrl')} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} className="text-muted-foreground/70 hover:text-primary/70 hover:bg-primary/10 relative z-10 -my-0.5 -ml-3.5 grid size-6 shrink-0 place-items-center rounded-md transition-colors duration-150"><Link2 className="size-3.5" /></a>}
         </span>
       )
+      case 'shared': return <SharedMark i={i} />
       case 'check': { const k = checkedOf(i), v = k && (k.own ?? k.result.verdict); if (!v) return <span />; const { icon: Icon, ink } = LOOKS[v]; return <span data-verdict={v} title={t(`ref_${v}`)} className={cn('grid place-items-center', ink)}><Icon className="size-3.5" /></span> }
       case 'authors': return <span className={cn('text-muted-foreground min-w-0 flex-1', FADE)}>{authorsOf(i.csl) ? <ChangingText text={authorsOf(i.csl)} /> : dash}</span>
       case 'year': return <span className="text-muted-foreground tabular-nums">{yearOf(i.csl) || dash}</span>
@@ -430,7 +433,7 @@ function fittedWidths(items: Item[], ids: Col[], room: number): Partial<Record<C
   const some = items.slice(0, 600), wants: { id: Col; min: number; most: number }[] = []
   for (const id of ids) {
     const c = COLS.find((x) => x.id === id)!
-    if (id === 'num' || id === 'check' || id === 'files') continue
+    if (id === 'num' || id === 'check' || id === 'shared' || id === 'files') continue
     let most = textWidth(t(c.label), '500 12px') + 16 // (and the arrow, sorted by it)
     for (const i of some) {
       const w = id === 'title' ? textWidth(i.csl.title || t('untitled'), '500 14px') + (i.csl.URL ? 24 : 0) : id === 'authors' ? textWidth(authorsOf(i.csl), '14px') : id === 'year' ? textWidth(yearOf(i.csl) || '-', '14px') : id === 'source' ? textWidth(i.csl['container-title'] ?? i.csl.publisher ?? '-', 'italic 14px')
@@ -461,11 +464,15 @@ function textWidth(text: string, font: string) {
 /** A reference in a shared collection's bundle (the others in it have it too, unlike one of the account's own, a copy of it, say): a small
  *  people mark before its title, naming the shared collection (its tooltip) */
 function SharedMark({ i, inline }: { i: Item; inline?: boolean }) {
+  // (in its column (a row's cell); on a phone, before its title)
+  // (only while it's shared with someone else, in it or asked, as the sidebar's mark and the heading's people button: everyone let go,
+  // or gone, it's the account's alone again, unmarked)
+  const rows = useShareLive(live).rows
   const root = i.share ? sharedIn(i) : undefined
-  if (!i.share) return null
+  if (!i.share || !sharedWithOthers(rows.find((r) => r.id === i.share))) return null
   return (
     <span data-shared={i.share} title={t('sharedIn', { name: root?.name ?? '' })} aria-label={t('sharedIn', { name: root?.name ?? '' })}
-      className={cn('text-primary/75 shrink-0', inline ? 'mr-1 inline-grid align-[-2px]' : 'mr-1.5 grid place-items-center')}>
+      className={cn('text-primary/75 shrink-0', inline ? 'mr-1 inline-grid align-[-2px]' : 'grid w-full place-items-center')}>
       <Users className="size-3.5" />
     </span>
   )

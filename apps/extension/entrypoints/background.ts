@@ -1,8 +1,12 @@
 // The menus: a page (a paper, a PDF, or pdfcat's documents), a link, or what's selected, to bibcat; the tab in front stays in front
 import { address, filesOfPage, givenOf, hand, readPage, type Given } from '../bibcat'
 import { answerFamily } from '@corecat/extension/family'
+import { followSites } from '@corecat/extension/sites'
 
 export default defineBackground(() => {
+  // (the sites of servers' own sites allowed for bibcat, as every app's extension: their connection scripts put back after an update, a
+  // reload or the browser's start, which Chrome loses; corecat 1.4.0)
+  followSites()
   browser.runtime.onInstalled.addListener(({ reason }) => {
     if (reason === 'update') void forget1x()
     browser.contextMenus.removeAll(() => {
