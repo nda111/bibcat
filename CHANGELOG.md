@@ -3,6 +3,13 @@
 What changed in each release of bibcat. The web app, the extension and the server plugin have one version together. The full notes,
 with how to install and update, are on [GitHub Releases](https://github.com/nda111/bibcat/releases).
 
+## 2.0.5 (2026-12-14)
+
+**Changed**
+
+- On corecat 1.5.1: on a phone, a list pulled past its top or end gives again, and a touch is a scroller's only if it goes its way.
+  The plugin now needs corecat-server 1.5.1 or later.
+
 ## 2.0.4 (2026-12-14)
 
 **Changed**
