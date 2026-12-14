@@ -20,7 +20,10 @@ Add it in one click, check its references, and have your library everywhere you 
 <a href="https://github.com/nda111/bibcat/issues">Report a problem</a>
 </p>
 
-<p align="center"><img src="docs/library.png" width="860" alt="bibcat's library: nineteen well-known papers listed with their authors, years, venues and tags, collections and tags in the sidebar"></p>
+<p align="center"><picture>
+<source media="(prefers-color-scheme: dark)" srcset="docs/library-dark.png">
+<img src="docs/library.png" width="860" alt="bibcat's library: nineteen well-known papers listed with their authors, years, venues and tags, collections and tags in the sidebar">
+</picture></p>
 
 ---
 
