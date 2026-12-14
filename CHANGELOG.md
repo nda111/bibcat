@@ -3,6 +3,13 @@
 What changed in each release of bibcat. The web app, the extension and the server plugin have one version together. The full notes,
 with how to install and update, are on [GitHub Releases](https://github.com/nda111/bibcat/releases).
 
+## 2.0.4 (2026-12-14)
+
+**Changed**
+
+- On corecat 1.5.0: the plugin says where bibcat's releases are (`repo`), so a server's management command (hubcat's `hubcat`) can
+  tell of a newer bibcat. The plugin now needs corecat-server 1.5.0 or later.
+
 ## 2.0.3 (2026-12-14)
 
 **Fixed**

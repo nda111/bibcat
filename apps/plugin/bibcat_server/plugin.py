@@ -46,7 +46,7 @@ def _web():
 MAX_FILE = 512 * 1024 * 1024
 FILE_NAME = re.compile(r'^[0-9a-f]{64}$')
 
-app = App(name='bibcat', version=_version(), caps=['add'], sync=True, corecat='>=1.3.0,<2', web=_web())
+app = App(name='bibcat', version=_version(), caps=['add'], sync=True, corecat='>=1.5.0,<2', web=_web(), repo='nda111/bibcat')
 
 # (bibcat 2.0's first try at mail, before corecat 1.3.0 had it: made by a step already run on servers that tried it, then gone. Steps are
 # never taken away: the server counts them)
