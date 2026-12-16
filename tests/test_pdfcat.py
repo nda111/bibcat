@@ -28,6 +28,7 @@ with app() as a, tempfile.TemporaryDirectory() as tmp:
         if not f.is_file(): return route.fulfill(status=404, body='')
         route.fulfill(status=200, body=f.read_bytes(), headers={'content-type': mimetypes.guess_type(str(f))[0] or 'application/octet-stream'})
     a.ctx.route(re.compile(r'https://pdfcat\.ghyeok\.com/.*'), serve)
+    a.ctx.route(re.compile(r'https://hubcat\.ghyeok\.com/.*'), lambda r: r.fulfill(status=200, body='', headers={'content-type': 'text/html'}))  # (pdfcat asks the hub who's signed in: nothing said)
 
     f = pathlib.Path(tmp) / 'Cat paper.pdf'; f.write_bytes(pdf('Hello from bibcat'))
     a.take(str(f)); expect(items).to_have_count(1)

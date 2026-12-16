@@ -20,7 +20,8 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
 /* Something dragged by the pointer (corecat's drag, drag.ts; or a box drawn to pick): no text is selected on the way */
 .dragging, .dragging *, :root[data-dragging], :root[data-dragging] * { user-select: none !important; cursor: grabbing !important; }
 /* The columns going back to their own widths (a double click on an edge) */
-[data-easing] { transition: grid-template-columns .28s cubic-bezier(.22, 1, .36, 1), background-color .2s, box-shadow .2s, opacity .2s; } /* (the row's own besides: lit as it's hovered or picked; this rule would take them off) */
+[data-columns] { grid-template-columns: var(--columns); } /* (the list's: ItemList.tsx) */
+[data-easing] [data-columns] { transition: grid-template-columns .28s cubic-bezier(.22, 1, .36, 1), background-color .2s, box-shadow .2s, opacity .2s; } /* (the row's own besides: lit as it's hovered or picked; this rule would take them off) */
 
 /* The search (see SearchBox, as tabcat's): it opens a little past its width and back; it closes gliding, not past (the glass would be
    cut), the words gone first, and gives a squish as it stops */

@@ -3,6 +3,7 @@ import { ButtonMenu } from '@corecat/ui/components/button-menu'
 import { Checkbox } from '@corecat/ui/components/checkbox'
 import { ChangingText } from '@corecat/ui/components/changing-text'
 import { ScrollArea, type ScrollAreaHandle } from '@corecat/ui/components/scroll-area'
+import { LongList, LongRow, type LongListHandle } from '@corecat/ui/components/long-list'
 import { startBoxing } from '@corecat/ui/lib/marquee'
 import { press } from '@corecat/ui/lib/press'
 import { Appear, SectionHead } from './online'
@@ -16,13 +17,13 @@ import { checkedOf } from './verify/store'
 import { LOOKS } from './verify/verdicts'
 import { useKept } from './kept'
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { isCoarse } from './compact'
 import { FadeText } from './FadeText'
 import { useItemTip } from './ItemTip'
 import { drag, dropOf, type Drop } from './drag'
-import { t, type TextKey } from './i18n'
-import { authorsOf, changedElsewhere, rankOf, reorder, yearOf, type Collection, type Item } from './library'
+import { currentLang, t, type TextKey } from './i18n'
+import { authorsOf, changedElsewhere, rankOf, reorder, useLibrary, yearOf, type Collection, type Item } from './library'
 
 // ---- the columns: which are shown, how wide, kept in this browser
 export type Col = 'num' | 'check' | 'shared' | 'title' | 'authors' | 'year' | 'source' | 'tags' | 'type' | 'added' | 'files'
@@ -90,13 +91,14 @@ type Props = {
 export function ItemList({ items, numbers, folders, onFolder, picked, onPick, selecting, onOpen, sort, onSort, menu, folderMenu, compact, empty, ordered, onDrop, online }: Props) {
   const shownOnce = useRef(false), scroller = useRef<ScrollAreaHandle>(null)
   useEffect(() => { shownOnce.current = true }, [])
+  // (a long library: each row always has its place in the page, what's in it only near sight: corecat's long-list.tsx)
   const last = useRef<string | null>(null), anchor = useRef<string | null>(null), list = useRef<HTMLDivElement>(null), [cols, setCols] = useColumns()
   // (each turn of the arrow clockwise: the way it points, as many half turns as it's been turned)
-  const [turns, setTurns] = useState(sort.down ? 1 : 0), [covering, setCovering] = useState<ReadonlySet<string> | null>(null), box$ = useRef<HTMLDivElement>(null), [moving, setMoving] = useState(false)
+  const [turns, setTurns] = useState(sort.down ? 1 : 0), [marks] = useState(() => newMarks(picked)), long = useRef<LongListHandle>(null), box$ = useRef<HTMLDivElement>(null), [moving, setMoving] = useState(false)
   useEffect(() => { if (turns % 2 !== (sort.down ? 1 : 0)) setTurns((n) => n + 1) }, [sort.down])
   // (a column shown or hidden: there, at no width and unseen, while it widens and fades in, or narrows and fades out; the others slide)
   const [fading, setFading] = useState<ReadonlyMap<Col, 'in' | 'out'>>(new Map())
-  const ids = items.map((i) => i.id), shown = COLS.filter((c) => cols.shown.includes(c.id) || fading.get(c.id) === 'out')
+  const ids = useMemo(() => items.map((i) => i.id), [items]), shown = COLS.filter((c) => cols.shown.includes(c.id) || fading.get(c.id) === 'out')
   // (the numbers' only as wide as the most digits there are, with the arrow when it's sorted by them)
   const numWidth = Math.ceil(Math.max(textWidth(String(Math.max(9, items.length)), '12px'), textWidth('#', '500 12px') + (sort.by === 'num' ? 16 : 0)))
   // (fitted: each column as wide as the widest of what's shown in it now, and its heading; the title has what's left)
@@ -127,8 +129,10 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, se
     const w = widthOf(c), gap = c.id === lastCol ? 0 : 12
     return !gap ? w : w.startsWith('minmax(') ? w.replace(/^minmax\((\d+)px,/, (_, min: string) => `minmax(${Number(min) + gap}px,`) : `${parseFloat(w) + gap}px`
   }
-  const grid = compact ? undefined : { gridTemplateColumns: shown.map(trackOf).join(' ') }
-  const cellStyle = (c: (typeof COLS)[number]) => (compact ? undefined : { paddingRight: c.id === lastCol || gone(c) ? 0 : 12, opacity: gone(c) ? 0 : 1, transition: 'opacity .2s ease' })
+  // (their widths: a variable of the whole list's, so that they change without a row drawn again)
+  const tracks = compact ? undefined : ({ '--columns': shown.map(trackOf).join(' ') } as CSSProperties)
+  const cellStyle = (c: (typeof COLS)[number]): CSSProperties | undefined => (compact ? undefined : { paddingRight: c.id === lastCol || gone(c) ? 0 : 12, opacity: gone(c) ? 0 : 1, transition: 'opacity .2s ease' })
+  const cells = useMemo<Cells>(() => shown.map((c) => ({ id: c.id, style: cellStyle(c) })), [cols.shown, fading, compact])
   // (on or off: the title from as wide as it is to as wide as it'll be, in px; then as it's to be)
   function toggleFit() {
     const now = e$.current?.querySelector<HTMLElement>('[data-col=title]')?.getBoundingClientRect().width
@@ -179,12 +183,11 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, se
     if (!box || !s.ordered || s.sort.by !== 'num') return null
     const area = box.closest<HTMLElement>('[data-scroller]')?.getBoundingClientRect()
     if (!area || at.x < area.left || at.x > area.right || at.y < area.top || at.y > area.bottom) return null
-    // (the rows as they are, not the copies carried with the pointer: corecat puts those in the list too)
-    const rows = [...box.querySelectorAll<HTMLElement>('[data-row]:not(.corecat-lifted) [data-item]')], mine = box.getBoundingClientRect()
-    let k = rows.findIndex((row) => { const b = row.getBoundingClientRect(); return at.y < b.top + b.height / 2 })
-    if (k < 0) k = rows.length
-    const edge = k < rows.length ? rows[k]!.getBoundingClientRect().top : rows.at(-1)?.getBoundingClientRect().bottom ?? mine.top
-    const atIds = rows.map((row) => row.dataset.item!), before = (s.sort.down ? atIds[k - 1] : atIds[k]) ?? null
+    // (the one under the pointer, and which half of it: only a few of them measured, however many there are)
+    const rows = long.current, mine = box.getBoundingClientRect(), n = s.ids.length, rect = (k: number) => rows?.place(s.ids[k]!)
+    const under = rows?.meeting({ left: area.left, right: area.right, top: at.y - 1, bottom: at.y + 1 })[0], on = under === undefined ? -1 : s.ids.indexOf(under), its = rect(on)
+    const k = its ? (at.y < its.top + its.height / 2 ? on : on + 1) : at.y < (rect(0)?.top ?? mine.top) ? 0 : n
+    const edge = (k < n ? rect(k)?.top : rect(n - 1)?.bottom) ?? mine.top, before = (s.sort.down ? s.ids[k - 1] : s.ids[k]) ?? null
     return {
       key: `at ${k}`, line: { parent: box, left: 8, top: edge - mine.top - 1.5, width: box.clientWidth - 16, height: 3 },
       run: () => reorder([...p.ids].sort((a, b) => (s.numbers.get(a) ?? 0) - (s.numbers.get(b) ?? 0)), before),
@@ -234,7 +237,8 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, se
     } else { anchor.current = to; onPick(new Set([to]), to) }
     last.current = to
   }
-  useEffect(() => { if (last.current) list.current?.querySelector(`[data-item="${CSS.escape(last.current)}"]`)?.scrollIntoView({ block: 'nearest' }) }, [picked])
+  useEffect(() => { if (last.current) long.current?.show(last.current) }, [picked])
+  useLayoutEffect(() => marks.pick(picked), [picked])
 
   // Dragged over, from a row's number or from where there are none, or with Ctrl from a row: a box drawn, and all it touches picked (with Ctrl, besides those
   // already) as it's let go. Until then only the box and the rows it covers are seen to change (`covering`): what's picked, and all that
@@ -242,7 +246,7 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, se
   // where there are none: none picked.
   function sweep(e: PointerEvent, on?: string) {
     const box = list.current, area = box?.closest<HTMLElement>('[data-scroller]'), before = e.ctrlKey || e.metaKey ? [...picked] : []
-    const rows = box ? [...box.querySelectorAll<HTMLElement>('[data-item]')] : [], at0 = box?.getBoundingClientRect()
+    const at0 = box?.getBoundingClientRect()
     // (where it was pressed, in the list: it stays there as the list scrolls)
     const from = { x: e.clientX - (at0?.left ?? 0), y: e.clientY - (at0?.top ?? 0) }
     let hit: string[] = [], said = '', drawn = () => {}
@@ -259,16 +263,17 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, se
         const to = { x: Math.max(a.left, Math.min(a.right, x)) - r.left, y: Math.max(a.top, Math.min(a.bottom, y)) - r.top }
         const left = Math.min(from.x, to.x), right = Math.max(from.x, to.x), top = Math.min(from.y, to.y), bottom = Math.max(from.y, to.y)
         Object.assign(el.style, { display: 'block', left: `${left}px`, top: `${top}px`, width: `${right - left}px`, height: `${bottom - top}px` })
-        hit = rows.filter((row) => { const b = row.getBoundingClientRect(); return b.bottom > top + r.top && b.top < bottom + r.top && b.right > left + r.left && b.left < right + r.left }).map((row) => row.dataset.item!)
+        // (those scrolled out of sight since it was begun too)
+        hit = long.current?.meeting({ left: left + r.left, right: right + r.left, top: top + r.top, bottom: bottom + r.top }) ?? []
         if (said === (said = `on ${hit.join()}`)) return
-        setCovering(new Set([...before, ...hit]))
+        marks.cover(new Set([...before, ...hit]))
       },
       drop: () => {
         const all = new Set([...before, ...hit])
         if (hit[0]) anchor.current = hit[0]
         onPick(all, hit.at(-1) ?? [...all][0])
       },
-      end: () => { if (box$.current) box$.current.style.display = 'none'; setCovering(null); document.documentElement.classList.remove('dragging'); drawn() },
+      end: () => { if (box$.current) box$.current.style.display = 'none'; marks.cover(null); document.documentElement.classList.remove('dragging'); drawn() },
     })
   }
 
@@ -316,11 +321,8 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, se
       return { kind: 'items', ids: going }
     }, {
       label: t('dragging'), count: () => going.length, scroller: box.closest<HTMLElement>('[data-scroller]'), click: () => onClick(e, () => pickByClick(e, id)),
-      // (the rows themselves, the one pressed first: each by its box, whose class stays as it is (the row's changes as it's picked, and
-      // would lose the mark that hides it where it was); and while they're carried, no row glides by motion's layout, only by the drag's)
-      // (the opacity motion left on each as it came in taken off first: its copy is then corecat's, see-through, and fades in as it lands)
-      carry: () => [...box.querySelectorAll<HTMLElement>('[data-row]:not(.corecat-lifted)')].filter((row) => going.includes(row.dataset.row!)).sort((a, b) => Number(b.dataset.row === id) - Number(a.dataset.row === id))
-        .map((row) => { row.style.removeProperty('opacity'); return row }),
+      // (the rows themselves, the one pressed first; those out of sight too: corecat copies only the few seen)
+      carry: () => { const all = new Set(going); return [...box.querySelectorAll<HTMLElement>('[data-row]:not(.corecat-lifted)')].filter((row) => all.has(row.dataset.row!)).sort((a, b) => Number(b.dataset.row === id) - Number(a.dataset.row === id)) },
     })
   }
 
@@ -375,36 +377,26 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, se
       </div>
     )
   }
-  const cell = (c: (typeof COLS)[number], i: Item): ReactNode => {
-    const dash = <span className="text-muted-foreground/60">-</span>
-    switch (c.id) {
-      case 'num': return <span data-number className="text-muted-foreground w-full cursor-ns-resize text-right text-xs tabular-nums select-none" onPointerDown={(e) => { if (e.button) return; e.stopPropagation(); sweep(e) }}>{numbers.get(i.id)}</span>
-      case 'title': return (
-        <span className="flex min-w-0 flex-1 items-center">
-          {/* (room at its end for the fade: over the room, until it's too long, then over its words) */}
-          <span className={cn('min-w-0 pr-5 font-medium', FADE, !i.csl.title && 'text-muted-foreground italic')}><ChangingText text={i.csl.title || t('untitled')} /></span>
-          {/* (its address, opened from here) */}
-          {i.csl.URL && <a data-url href={i.csl.URL} target="_blank" rel="noopener noreferrer" aria-label={t('openUrl')} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} className="text-muted-foreground/70 hover:text-primary/70 hover:bg-primary/10 relative z-10 -my-0.5 -ml-3.5 grid size-6 shrink-0 place-items-center rounded-md transition-colors duration-150"><Link2 className="size-3.5" /></a>}
-        </span>
-      )
-      case 'shared': return <SharedMark i={i} />
-      case 'check': { const k = checkedOf(i), v = k && (k.own ?? k.result.verdict); if (!v) return <span />; const { icon: Icon, ink } = LOOKS[v]; return <span data-verdict={v} title={t(`ref_${v}`)} className={cn('grid place-items-center', ink)}><Icon className="size-3.5" /></span> }
-      case 'authors': return <span className={cn('text-muted-foreground min-w-0 flex-1', FADE)}>{authorsOf(i.csl) ? <ChangingText text={authorsOf(i.csl)} /> : dash}</span>
-      case 'year': return <span className="text-muted-foreground tabular-nums">{yearOf(i.csl) || dash}</span>
-      case 'source': { const s = i.csl['container-title'] ?? i.csl.publisher ?? ''; return <span className={cn('text-muted-foreground min-w-0 flex-1 italic', FADE)}>{s ? <ChangingText text={s} /> : dash}</span> }
-      case 'tags': return <span className={cn('flex min-w-0 flex-1 gap-1', FADE)}>{i.tags.length ? i.tags.map((tg) => <span key={tg} className="bg-secondary shrink-0 rounded-full px-1.5 text-[11px] leading-5">{tg}</span>) : dash}</span>
-      case 'type': return <span className="text-muted-foreground truncate text-xs">{typeName(i.csl.type)}</span>
-      case 'added': return <span className="text-muted-foreground text-xs tabular-nums">{new Date(i.added).toLocaleDateString()}</span>
-      case 'files': return <span className="text-muted-foreground grid w-full place-items-center">{i.files.length > 0 ? <Paperclip className="size-3.5" aria-label={t('hasFiles')} /> : null}</span>
-    }
-  }
-  const rowClass = (on: boolean) => cn('mx-1.5 cursor-default rounded-md select-none py-1.5 pl-2.5 text-sm transition-[background-color,opacity] duration-200', compact ? 'flex items-center py-2.5 pr-1' : 'grid items-center pr-[62px]', on ? 'bg-selected' : 'hover:bg-accent/60')
+  // (what a row does: as it is now, told through the same few functions, so that a row isn't drawn again for them)
+  const acts = useRef<RowActs>(undefined!)
+  useLayoutEffect(() => { acts.current = { enter: tip.enter, move: tip.move, leave: tip.leave, grab, sweep, menu: (id) => menu(new Set([id])).flat() } })
+  const act = useMemo<RowActs>(() => ({
+    enter: (e, i) => acts.current.enter(e, i), move: (e, i) => acts.current.move(e, i), leave: (e) => acts.current.leave(e),
+    grab: (e, id) => acts.current.grab(e, id), sweep: (e) => acts.current.sweep(e), menu: (id) => acts.current.menu(id),
+  }), [])
+  // (drawn again only as they, or how they're shown, change: not as one's picked, opened or covered, which each row sees to itself)
+  const lang = currentLang()
+  const rows = useMemo(() => (
+    <LongList ref={long} keys={ids} estimate={compact ? 60 : 32} still={moving}>
+      {items.map((i) => <Row key={i.id} i={i} n={numbers.get(i.id)} cells={cells} compact={compact} selecting={selecting} lang={lang} act={act} marks={marks} />)}
+    </LongList>
+  ), [ids, items, numbers, cells, compact, selecting, moving, lang])
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div style={tracks} data-easing={!resizing || undefined} className="flex min-h-0 flex-1 flex-col">
       {tip.tip}
       {!compact && (
-        <div ref={e$} style={grid} data-easing={!resizing || undefined} className="text-muted-foreground relative grid h-8 shrink-0 items-center border-b pr-[68px] pl-4 text-xs font-medium">
+        <div ref={e$} data-columns className="text-muted-foreground relative grid h-8 shrink-0 items-center border-b pr-[68px] pl-4 text-xs font-medium">
           {shown.map(head)}
           <button
             type="button" aria-pressed={fit === 'fit'} aria-label={t('columnsFit')} title={t('columnsFit')} onClick={toggleFit}
@@ -444,7 +436,7 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, se
                         <motion.div key={`f ${c.id}`} layout="position" {...COME} exit={GONE} className="overflow-hidden" transition={transitions.base}>
                           <MenuOn on={!(compact && isCoarse())} groups={() => folderMenu(c)}>
                             <div
-                              data-folder={c.id} data-drop={`collection ${c.id}`} role="button" tabIndex={-1} aria-disabled={selecting || undefined} onClick={() => { if (!selecting) onFolder(c.id) }} style={grid} data-easing={!resizing || undefined}
+                              data-folder={c.id} data-drop={`collection ${c.id}`} role="button" tabIndex={-1} aria-disabled={selecting || undefined} onClick={() => { if (!selecting) onFolder(c.id) }} data-columns={compact ? undefined : ''}
                               className={cn('hover:bg-accent/60 data-[drop-into]:bg-primary/15 data-[drop-into]:ring-primary/50 mx-1.5 cursor-default items-center rounded-md py-1.5 pl-2.5 text-sm transition-[background-color,box-shadow] duration-200 data-[drop-into]:ring-2', compact ? 'flex gap-2 pr-1 aria-disabled:opacity-50' : 'grid pr-[62px]')}
                             >
                               {/* (its icon in the number's column, at the numbers' right edge: the cell's room after it as theirs) */}
@@ -454,34 +446,13 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, se
                                 <FadeText className="flex-1 font-medium">{c.name}</FadeText>
                                 <span className="text-muted-foreground text-xs tabular-nums">{count}</span>{!compact && <ChevronRight className="text-muted-foreground size-3.5" />}
                               </span>
-                              {compact && <RowMenu label={c.name} items={folderMenu(c).flat()} hidden={selecting} />}
+                              {compact && <RowMenu label={c.name} items={() => folderMenu(c).flat()} hidden={selecting} />}
                             </div>
                           </MenuOn>
                         </motion.div>
                       ))}
-                      {items.map((i) => {
-                        const on = (covering ?? picked).has(i.id), source = i.csl['container-title'] ?? i.csl.publisher ?? ''
-                        return (
-                          <motion.div key={i.id} data-key={i.id} data-row={i.id} layout={moving ? false : 'position'} {...COME} exit={{ ...GONE, x: -24 }} className="overflow-hidden" transition={{ ...transitions.base, layout: transitions.base }}>
-                            <div data-item={i.id} onPointerEnter={(e) => tip.enter(e, i)} onPointerMove={(e) => tip.move(e, i)} onPointerLeave={tip.leave} data-easing={!resizing || undefined} data-elsewhere={changedElsewhere(i.id) ? String(i.modified) : undefined} role="option" aria-selected={on} onPointerDown={(e) => grab(e, i.id)} style={grid} className={rowClass(on)}>
-                              {compact ? (
-                                <>
-                                  {/* (its box comes in from nothing as picking starts; the row's own taps see to it) */}
-                                  <Checkbox data-pick-box checked={on} tabIndex={-1} aria-hidden style={{ width: selecting ? 16 : 0, marginRight: selecting ? 10 : 0, opacity: selecting ? 1 : 0, borderWidth: selecting ? undefined : 0 }} className="bg-card pointer-events-none shrink-0 overflow-hidden transition-[width,margin,opacity,background-color] duration-200" />
-                                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                                    <span className={cn('line-clamp-2 min-w-0 font-medium', !i.csl.title && 'text-muted-foreground italic')}><SharedMark i={i} inline />{i.csl.title || t('untitled')}</span>
-                                    <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
-                                      <span className="truncate">{[authorsOf(i.csl), yearOf(i.csl), source].filter(Boolean).join(' · ') || '-'}</span>{i.files.length > 0 && <Paperclip className="size-3 shrink-0" />}
-                                    </span>
-                                  </span>
-                                  <RowMenu label={i.csl.title || t('untitled')} items={menu(new Set([i.id])).flat()} hidden={selecting} />
-                                </>
-                              ) : shown.map((c) => <span key={c.id} data-cell={c.id} style={cellStyle(c)} className="flex min-w-0 overflow-hidden">{cell(c, i)}</span>)}
-                            </div>
-                          </motion.div>
-                        )
-                      })}
                     </AnimatePresence>
+                    {rows}
                     <div ref={box$} aria-hidden data-box className="corecat-marquee" style={{ position: 'absolute', display: 'none' }} />
                   </div>
                   <AnimatePresence initial={false}>{online && <Appear key="online" className="border-t px-1.5"><div className="pb-16">{online}</div></Appear>}</AnimatePresence>
@@ -495,16 +466,95 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, se
   )
 }
 
+type Cells = { id: Col; style: CSSProperties | undefined }[]
+type RowActs = {
+  enter: (e: PointerEvent<HTMLElement>, i: Item) => void; move: (e: PointerEvent<HTMLElement>, i: Item) => void; leave: (e: PointerEvent<HTMLElement>) => void
+  grab: (e: PointerEvent, id: string) => void; /** from its number: a box drawn */ sweep: (e: PointerEvent) => void; menu: (id: string) => MenuItem[]
+}
+type RowProps = {
+  i: Item; /** its number */ n: number | undefined; cells: Cells; compact: boolean; selecting: boolean; /** (its words' language: drawn again as that changes) */ lang: string; act: RowActs
+}
+
+/** Which rows are shown as picked: those a box being drawn covers, or else those that are. Each row follows its own */
+type Marks = ReturnType<typeof newMarks>
+function newMarks(from: ReadonlySet<string>) {
+  let picked = from, covered: ReadonlySet<string> | null = null
+  const listeners = new Map<string, () => void>(), now = () => covered ?? picked
+  const change = (to: () => void) => { const was = now(); to(); const is = now(); for (const id of was) if (!is.has(id)) listeners.get(id)?.(); for (const id of is) if (!was.has(id)) listeners.get(id)?.() }
+  return {
+    pick: (to: ReadonlySet<string>) => change(() => { picked = to }), cover: (to: ReadonlySet<string> | null) => change(() => { covered = to }),
+    has: (id: string) => now().has(id), follow: (id: string, told: () => void) => { listeners.set(id, told); return () => { if (listeners.get(id) === told) listeners.delete(id) } },
+  }
+}
+
+function cellOf(id: Col, i: Item, n: number | undefined, act: RowActs): ReactNode {
+  const dash = <span className="text-muted-foreground/60">-</span>
+  switch (id) {
+    case 'num': return <span data-number className="text-muted-foreground w-full cursor-ns-resize text-right text-xs tabular-nums select-none" onPointerDown={(e) => { if (e.button) return; e.stopPropagation(); act.sweep(e) }}>{n}</span>
+    case 'title': return (
+      <span className="flex min-w-0 flex-1 items-center">
+        {/* (room at its end for the fade: over the room, until it's too long, then over its words) */}
+        <span className={cn('min-w-0 pr-5 font-medium', FADE, !i.csl.title && 'text-muted-foreground italic')}><ChangingText text={i.csl.title || t('untitled')} /></span>
+        {/* (its address, opened from here) */}
+        {i.csl.URL && <a data-url href={i.csl.URL} target="_blank" rel="noopener noreferrer" aria-label={t('openUrl')} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} className="text-muted-foreground/70 hover:text-primary/70 hover:bg-primary/10 relative z-10 -my-0.5 -ml-3.5 grid size-6 shrink-0 place-items-center rounded-md transition-colors duration-150"><Link2 className="size-3.5" /></a>}
+      </span>
+    )
+    case 'shared': return <SharedMark i={i} />
+    case 'check': { const k = checkedOf(i), v = k && (k.own ?? k.result.verdict); if (!v) return <span />; const { icon: Icon, ink } = LOOKS[v]; return <span data-verdict={v} title={t(`ref_${v}`)} className={cn('grid place-items-center', ink)}><Icon className="size-3.5" /></span> }
+    case 'authors': return <span className={cn('text-muted-foreground min-w-0 flex-1', FADE)}>{authorsOf(i.csl) ? <ChangingText text={authorsOf(i.csl)} /> : dash}</span>
+    case 'year': return <span className="text-muted-foreground tabular-nums">{yearOf(i.csl) || dash}</span>
+    case 'source': { const s = i.csl['container-title'] ?? i.csl.publisher ?? ''; return <span className={cn('text-muted-foreground min-w-0 flex-1 italic', FADE)}>{s ? <ChangingText text={s} /> : dash}</span> }
+    case 'tags': return <span className={cn('flex min-w-0 flex-1 gap-1', FADE)}>{i.tags.length ? i.tags.map((tg) => <span key={tg} className="bg-secondary shrink-0 rounded-full px-1.5 text-[11px] leading-5">{tg}</span>) : dash}</span>
+    case 'type': return <span className="text-muted-foreground truncate text-xs">{typeName(i.csl.type)}</span>
+    case 'added': return <span className="text-muted-foreground text-xs tabular-nums">{new Date(i.added).toLocaleDateString()}</span>
+    case 'files': return <span className="text-muted-foreground grid w-full place-items-center">{i.files.length > 0 ? <Paperclip className="size-3.5" aria-label={t('hasFiles')} /> : null}</span>
+  }
+}
+
+const rowClass = (on: boolean, compact: boolean) => cn('mx-1.5 cursor-default rounded-md select-none py-1.5 pl-2.5 text-sm transition-[background-color,opacity] duration-200', compact ? 'flex items-center py-2.5 pr-1' : 'grid items-center pr-[62px]', on ? 'bg-selected' : 'hover:bg-accent/60')
+
+/** A reference's row: its place in the page, always there, and (near sight) what's in it */
+const Row = memo(function Row({ marks, ...row }: RowProps & { marks: Marks }) {
+  const id = row.i.id, on = useSyncExternalStore(useMemo(() => (told: () => void) => marks.follow(id, told), [id]), () => marks.has(id))
+  return (
+    <LongRow id={id} data-key={id} data-row={id} className="shrink-0 overflow-clip" far={{ role: 'option', 'aria-selected': on, 'aria-label': row.i.csl.title || t('untitled'), 'data-item': id }}>
+      <Reference {...row} on={on} />
+    </LongRow>
+  )
+})
+
+/** What's in it: drawn again only as something of its own changes */
+const Reference = memo(function Reference({ i, n, on, cells, compact, selecting, act }: RowProps & { on: boolean }) {
+  return (
+    <div data-item={i.id} data-columns={compact ? undefined : ''} onPointerEnter={(e) => act.enter(e, i)} onPointerMove={(e) => act.move(e, i)} onPointerLeave={act.leave} data-elsewhere={changedElsewhere(i.id) ? String(i.modified) : undefined} role="option" aria-selected={on} onPointerDown={(e) => act.grab(e, i.id)} className={rowClass(on, compact)}>
+      {compact ? (
+        <>
+          {/* (its box comes in from nothing as picking starts; the row's own taps see to it) */}
+          <Checkbox data-pick-box checked={on} tabIndex={-1} aria-hidden style={{ width: selecting ? 16 : 0, marginRight: selecting ? 10 : 0, opacity: selecting ? 1 : 0, borderWidth: selecting ? undefined : 0 }} className="bg-card pointer-events-none shrink-0 overflow-hidden transition-[width,margin,opacity,background-color] duration-200" />
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className={cn('line-clamp-2 min-w-0 font-medium', !i.csl.title && 'text-muted-foreground italic')}><SharedMark i={i} inline />{i.csl.title || t('untitled')}</span>
+            <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
+              <span className="truncate">{[authorsOf(i.csl), yearOf(i.csl), i.csl['container-title'] ?? i.csl.publisher ?? ''].filter(Boolean).join(' · ') || '-'}</span>{i.files.length > 0 && <Paperclip className="size-3 shrink-0" />}
+            </span>
+          </span>
+          <RowMenu label={i.csl.title || t('untitled')} items={() => act.menu(i.id)} hidden={selecting} />
+        </>
+      ) : cells.map((c) => <span key={c.id} data-cell={c.id} style={c.style} className="flex min-w-0 overflow-hidden">{cellOf(c.id, i, n, act)}</span>)}
+    </div>
+  )
+})
+
 /** A right click's menu, where there's one */
 function MenuOn({ on, groups, children }: { on: boolean; groups: () => MenuItem[][]; children: ReactNode }) {
   return on ? <ActionMenu groups={groups}>{children}</ActionMenu> : <>{children}</>
 }
 
 /** A row's menu on a phone, a press away: what a right click gives elsewhere (gone while picking: the bar has it then) */
-function RowMenu({ label, items, hidden }: { label: string; items: MenuItem[]; hidden: boolean }) {
+function RowMenu({ label, items, hidden }: { label: string; /** asked for as it's about to be opened */ items: () => MenuItem[]; hidden: boolean }) {
+  const [now, setNow] = useState<MenuItem[]>([]), ask = () => setNow(items())
   return (
-    <span onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} inert={hidden} className={cn('-my-1 ml-1 shrink-0 transition-opacity duration-200', hidden && 'opacity-0')}>
-      <ButtonMenu label={label} items={items}>
+    <span onPointerDownCapture={ask} onKeyDownCapture={ask} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} inert={hidden} className={cn('-my-1 ml-1 shrink-0 transition-opacity duration-200', hidden && 'opacity-0')}>
+      <ButtonMenu label={label} items={now}>
         <button type="button" data-row-menu aria-label={t('more')} className="text-muted-foreground active:bg-accent grid size-9 place-items-center rounded-md"><MoreVertical className="size-4" /></button>
       </ButtonMenu>
     </span>
@@ -549,6 +599,10 @@ function textWidth(text: string, font: string) {
 /** A reference in a shared collection's bundle (the others in it have it too, unlike one of the account's own, a copy of it, say): a small
  *  people mark before its title, naming the shared collection (its tooltip) */
 function SharedMark({ i, inline }: { i: Item; inline?: boolean }) {
+  return i.share ? <Mark i={i} inline={inline} /> : null
+}
+function Mark({ i, inline }: { i: Item; inline?: boolean }) {
+  useLibrary() // (its collection's name)
   // (in its column (a row's cell); on a phone, before its title)
   // (only while it's shared with someone else, in it or asked, as the sidebar's mark and the heading's people button: everyone let go,
   // or gone, it's the account's alone again, unmarked)

@@ -21,6 +21,8 @@ with how to install and update, are on [GitHub Releases](https://github.com/nda1
 - Drawing a box over the list to pick several draws just that box, and nothing else moves until it's let go: the details open or close
   once then, not each time the pointer passes over one. Escape leaves what was picked as it was.
 - The list's rows take on their colour smoothly as they're hovered and picked.
+- A library of thousands opens and scrolls as quickly as a small one: what's in a row is in the page only near sight. The browser's own find
+  (Ctrl+F in its menu) sees only those; bibcat's search looks through all of them.
 - On a phone, a finger does what it does in dbcat: a tap opens a reference, holding one picks it, and each tap then picks one more or one
   less, with a bar for citing them, putting them in a collection or in the trash. Each row has a button for its menu, "Select" starts
   picking without holding, and a finger moving over the list only scrolls it. Undo and Redo are under More there.

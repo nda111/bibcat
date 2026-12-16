@@ -10,7 +10,7 @@ import { cn } from 'cn'
 import { CalendarRange, ChevronRight, Download, Folder, Hash, ListFilter, Merge, Paperclip, Plus, Shapes, X } from 'lucide-react'
 import { ButtonMenu } from '@corecat/ui/components/button-menu'
 import { AnimatePresence, motion } from 'motion/react'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { TYPES } from './Details'
 import { t, type TextKey } from './i18n'
 import { roleOf } from './shares'
@@ -201,7 +201,9 @@ function bundles(items: Item[]): Item[][] {
  * which go to the trash, as ticked (to begin with, all but the first added; none of a group only suspected); one of each is always left,
  * taking what those going have that it lacks */
 export function TidyDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const library = useLibrary(), groups = useMemo(() => bundles([...library.items.values()].filter((i) => !i.trashed)).flatMap(duplicates), [library])
+  const library = useLibrary(), found = useRef<Item[][]>([])
+  // (looked for only while it's open: among thousands that takes a while; as they were, as it closes)
+  const groups = useMemo(() => (open ? (found.current = bundles([...library.items.values()].filter((i) => !i.trashed)).flatMap(duplicates)) : found.current), [library, open])
   // (each group's to go, as ticked; else, for those sure, all but the first; for those only suspected, none until they're looked at)
   const [ticked, setTicked] = useState<Record<string, string[]>>({})
   const keyOf = (g: Item[]) => g.map((i) => i.id).join()
