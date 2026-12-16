@@ -27,3 +27,4 @@ export const isCoarse = () => media('(pointer: coarse)')?.matches ?? false
 // A phone or a tablet: its browser takes no extensions, so they aren't offered (nothing hovers there; or it says it's one)
 const agent = typeof navigator === 'object' ? navigator : null
 export const NO_EXTENSIONS = !!(media('(hover: none)')?.matches || (agent as { userAgentData?: { mobile?: boolean } } | null)?.userAgentData?.mobile || /Android|iPhone|iPad|Mobile|SamsungBrowser/.test(agent?.userAgent ?? ''))
+

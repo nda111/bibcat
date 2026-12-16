@@ -4,6 +4,7 @@
 // dialogs are corecat's (@corecat/ui/share), given bibcat's nouns. References sent by another account are corecat's app mail ({ works }):
 // in the mailbox with "Add", which asks as references offered from elsewhere do (the Offered dialog) and is answered 'added' once they are.
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { SIDE_LABEL } from '@corecat/ui/components/app-sidebar'
 import { toast } from 'sonner'
 import { fillNodes, MailboxDialog, MailButton as CorecatMailButton, RoleChip, ShareButton, ShareDialog, ShareUiProvider, type ShareUiConfig, type WordKey } from '@corecat/ui/share'
 import type { Mail } from '@corecat/client/share'
@@ -78,10 +79,11 @@ export function SharingDialogs() {
 }
 
 /** The sidebar's Mailbox button, with its badge (invites to answer, mail not read) */
+// (its row as every app's sidebar has it: its label truncated, the rail's words)
 export function MailButton({ className }: { className?: string }) {
   const on = useSharing()
   if (!on) return null
-  return <CorecatMailButton onOpen={openMailbox} className={className} labelClassName="min-w-0 flex-1 truncate text-left" />
+  return <CorecatMailButton onOpen={openMailbox} className={className} labelClassName={SIDE_LABEL} />
 }
 
 /**

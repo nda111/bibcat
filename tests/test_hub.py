@@ -12,7 +12,7 @@ http://hub.csw.localhost:<port>; it takes http://localhost:<any port> for bibcat
   left out, answered { ok, added }
 - disconnecting: the account's library and its PDFs leave this browser; the others' stay; another account sees none of it
 Build first (npm run build), then: uv run python tests/test_hub.py"""
-import json, os, pathlib, re, socket, subprocess, tempfile, time, http.server, threading, functools
+import hashlib, json, os, pathlib, re, socket, subprocess, tempfile, time, http.server, threading, functools
 import httpx
 from playwright.sync_api import expect, sync_playwright
 from app import App, Quiet, ROOT, shots
@@ -50,10 +50,11 @@ pdfcat = App(name='pdfcat', version='2.0.0', caps=['open'])
 def open_it(user, body):
     pathlib.Path({data!r}, 'opened.json').write_text(json.dumps(body))
     return {{'ok': True}}
+dbcat = App(name='dbcat', version='1.0.0', drive=True)  # (the files app, stood in for: the test does in it what a person would)
 import corecat.core as K
 K.API_PER_MINUTE = 100_000  # (every browser of the test is one address, 127.0.0.1: the limit per address is for the world)
 cfg = C.load({data!r}, port={SERVER}, hub_origins={HUB!r})
-uvicorn.run(create_app(cfg, apps=[bibcat.app, pdfcat]), host='127.0.0.1', port={SERVER}, log_level='warning')
+uvicorn.run(create_app(cfg, apps=[bibcat.app, pdfcat, dbcat]), host='127.0.0.1', port={SERVER}, log_level='warning')
 """
 server = subprocess.Popen([str(ROOT / '.venv/bin/python'), '-c', SERVE], cwd=str(ROOT), env={**os.environ, 'CORECAT_NO_UPDATES': '1', 'CORECAT_NO_MDNS': '1', 'CORECAT_NO_TAILSCALE': '1', 'CORECAT_NO_DIALOG': '1'})
 problems = []
@@ -76,6 +77,18 @@ try:
             else: into.pop(b['id'], None)
         return items, colls
     waiter = []  # (a page to wait on: time.sleep would hold up the browser's requests, which this test's routes answer)
+    def in_drive(content, name='', **o):
+        """A file put in boss's files in dbcat (or a new version of one there: replace=)"""
+        h = hashlib.sha256(content).hexdigest(); D = '/api/dbcat/store'
+        u = boss.post(f'{D}/uploads', json={'name': name, 'size': len(content), 'type': 'application/pdf', 'sha256': h, 'blocks': [[h, len(content)]], **o}); u.raise_for_status(); u = u.json()
+        if u['missing']: boss.put(f"{D}/uploads/{u['upload']}/blocks/{h}", content=content).raise_for_status()
+        return boss.post(f"{D}/uploads/{u['upload']}/done", json={}).json()
+    has = lambda content: next((f for f in boss.get('/api/bibcat/files').json()['files'] if f['hash'] == hashlib.sha256(content).hexdigest()), None)
+    def here(x, name=None):
+        """The dialog that asks where, answered: where it starts"""
+        expect(x.page.locator('#drive-pick')).to_be_visible(); ok = x.page.locator('#drive-pick-ok'); expect(ok).to_be_enabled()
+        if name: expect(x.page.locator('#drive-pick-name')).to_have_value(name)
+        ok.click(); expect(x.page.locator('#drive-pick')).to_have_count(0)
     def until(what, test, seconds=15):
         for _ in range(seconds * 5):
             got = what()
@@ -93,13 +106,24 @@ try:
             a = App(ctx, home); a.account = a.page.locator('#btn-account')
             if os.environ.get('SAY'): a.page.on('console', lambda m: print('>>', m.type, m.text[:300], flush=True))
             return a
+        def allow(page, name):
+            """On the server's pages: signed in as `name` (chosen, if signed in there before), and connected"""
+            # (whatever's asked, as it comes, until it's back: the page goes from one to the other by itself)
+            for _ in range(100):
+                if page.url.startswith(home): return
+                try:
+                    if page.locator('#pick').is_visible():
+                        known = page.locator('#pick button', has_text=name); (known if known.count() else page.locator('#pick button', has_text='다른 계정으로')).first.click(timeout=2000)
+                    elif page.locator('#username').is_visible(): page.fill('#username', name, timeout=1000); page.fill('#password', PASSWORD, timeout=1000); page.keyboard.press('Enter'); page.wait_for_timeout(800)
+                    elif page.locator('#go').is_visible(): page.click('#go', timeout=2000)
+                except Exception: pass  # (gone on to the next meanwhile)
+                page.wait_for_timeout(200)
         def connect(a, name, then=None):
             page = a.page
             a.account.click(); page.wait_for_selector('#account-connect', state='visible'); page.click('#account-connect')
             page.wait_for_url(lambda u: u.startswith(f'{HUB}/connect/')); page.wait_for_load_state('load')
             page.fill('#server', SRV); page.click('button'); page.wait_for_url(lambda u: u.startswith(SRV), timeout=15_000)
-            page.wait_for_selector('#username', state='visible'); page.fill('#username', name); page.fill('#password', PASSWORD); page.keyboard.press('Enter')
-            page.wait_for_url(lambda u: u.startswith(f'{SRV}/connect?')); page.wait_for_selector('#go', state='visible'); page.click('#go')
+            allow(page, name)
             page.wait_for_url(lambda u: u.startswith(home), timeout=15_000)
             if then: then()
             expect(a.account).to_have_attribute('aria-label', name, timeout=15_000)
@@ -132,11 +156,53 @@ try:
         a.items.filter(has_text='Attention').click()
         pdf = b'%PDF-1.4\n% attention\n%%EOF'
         a.details.locator('input[type=file]').set_input_files([{'name': 'attention.pdf', 'mimeType': 'application/pdf', 'buffer': pdf}])
+        a.shot('hub-attach'); here(a, 'attention.pdf')  # (where to keep it, asked: AppData/bibcat/PDFs to begin with)
         expect(a.details.get_by_role('button', name='attention.pdf', exact=True)).to_be_visible()
-        until(lambda: boss.get('/api/bibcat/files').json()['files'], lambda f: len(f) == 1)
+        # (2.1: a file of boss's own, in their files, as dbcat shows it; the reference has its node, for the others; where it's used, told)
+        node = until(lambda: (has(pdf) or {}).get('node'), bool); D = f'/api/dbcat/store/{node}'
+        there = boss.get(D).json(); assert there['name'] == 'attention.pdf' and [x['name'] for x in there['path']][-3:] == ['AppData', 'bibcat', 'PDFs'], there
+        until(state, lambda s: any(f.get('node') == node for i in s[0].values() for f in i.get('files', [])))
+        until(lambda: boss.get(f'{D}/uses').json()['uses'], lambda u: len(u) == 1 and u[0]['app'] == 'bibcat' and u[0]['label'].startswith('Attention'))
+        expect(a.details.locator('[data-path]')).to_have_text('내 파일 / AppData / bibcat / PDFs')
         b.items.filter(has_text='Attention').click(); expect(b.details.get_by_role('button', name='attention.pdf', exact=True)).to_be_visible(timeout=15_000)
+        old_way = []
+        def by_hash(route):  # (2.1 opens it by its node in the storage, not the old way)
+            if route.request.method == 'GET': old_way.append(route.request.url)
+            route.continue_()
+        b.page.context.route(re.compile(r'.*/api/bibcat/files/[0-9a-f]{64}$'), by_hash)
         b.details.get_by_role('button', name='attention.pdf', exact=True).click()
         until(lambda: b.page.evaluate("new Promise((done) => { const r = indexedDB.open('bibcat'); r.onsuccess = () => { const g = r.result.transaction('files').objectStore('files').count(); g.onsuccess = () => done(g.result) } })"), lambda n: n == 1)
+        assert not old_way, old_way; b.page.context.unroute(re.compile(r'.*/api/bibcat/files/[0-9a-f]{64}$'))
+
+        # what becomes of it in dbcat, followed in both: renamed; a new version (saved in pdfcat, say: opened, it's that one); in the trash
+        # (said, not opened), and brought back from here
+        boss.patch(D, json={'name': 'Attention, renamed.pdf'}).raise_for_status()
+        for x in (a, b): expect(x.details.get_by_role('button', name='Attention, renamed.pdf', exact=True)).to_be_visible(timeout=15_000)
+        newer = pdf + b'\n% annotated'; in_drive(newer, replace=node)
+        until(state, lambda s: any(f.get('hash') == hashlib.sha256(newer).hexdigest() and f.get('node') == node for i in s[0].values() for f in i.get('files', [])))
+        boss.delete(D).raise_for_status(); row = a.details.locator('[data-attachment]')
+        expect(row).to_have_attribute('data-trashed', 'true', timeout=15_000); expect(row.locator('[data-said]')).to_have_text('파일이 휴지통에 있음')
+        expect(row.get_by_role('button', name='Attention, renamed.pdf', exact=True)).to_be_disabled(); a.shot('hub-trashed')
+        row.locator('[data-restore]').click(); expect(row.locator('[data-said]')).to_have_count(0, timeout=15_000); assert not boss.get(D).json()['in_trash']
+        # one from dbcat: picked there, not copied; taken off, it stays there, and goes to the trash there only as that's said
+        mine = b'%PDF-1.4\n% my own\n%%EOF'; own = in_drive(mine, 'My own.pdf')
+        a.items.filter(has_text='BERT').click(); a.details.locator('[data-from-drive]').click(); pick = a.page.locator('#drive-pick')
+        pick.get_by_role('option').filter(has_text='My own').click(); a.shot('hub-from-dbcat'); a.page.locator('#drive-pick-ok').click()
+        expect(a.details.get_by_role('button', name='My own.pdf', exact=True)).to_be_visible(); expect(a.details.locator('[data-path]')).to_have_text('내 파일')
+        until(lambda: boss.get(f"/api/dbcat/store/{own['id']}/uses").json()['total'], lambda n: n == 1)
+        until(state, lambda s: any(f.get('node') == own['id'] for i in s[0].values() for f in i.get('files', [])))
+        a.details.get_by_role('button', name='My own.pdf 빼기').click(); expect(a.details.locator('[data-attachment]')).to_have_count(0)
+        until(lambda: boss.get(f"/api/dbcat/store/{own['id']}/uses").json()['total'], lambda n: n == 0); assert not boss.get(f"/api/dbcat/store/{own['id']}").json()['in_trash']
+        a.page.get_by_role('button', name='dbcat에서도 휴지통으로').click(); until(lambda: boss.get(f"/api/dbcat/store/{own['id']}").json()['in_trash'], bool)
+        # deleted for good: taken off by itself
+        third = in_drive(mine + b' 3', 'Third.pdf'); a.details.locator('[data-from-drive]').click()
+        pick.get_by_role('option').filter(has_text='Third').dblclick(); expect(pick).to_have_count(0); expect(a.details.get_by_role('button', name='Third.pdf', exact=True)).to_be_visible()
+        until(lambda: boss.get(f"/api/dbcat/store/{third['id']}/uses").json()['total'], lambda n: n == 1); until(state, lambda s: any(f.get('node') == third['id'] for i in s[0].values() for f in i.get('files', [])))
+        boss.delete(f"/api/dbcat/store/{third['id']}").raise_for_status(); boss.delete(f"/api/dbcat/store/{third['id']}/forever").raise_for_status(); expect(a.details.locator('[data-attachment]')).to_have_count(0, timeout=15_000)
+        # the references picked, written to a file there
+        a.items.filter(has_text='BERT').click(button='right'); a.page.get_by_role('menuitem', name='dbcat에 내보내기…').click()
+        out = a.page.locator('[data-export]'); expect(out.get_by_role('radio')).to_have_text(['BibTeX', 'RIS']); out.get_by_role('radio', name='RIS').click(); out.locator('[data-save]').click()
+        here(a); until(lambda: [n['name'] for n in boss.get('/api/dbcat/store').json()['nodes']], lambda n: any(x.startswith('BERT') and x.endswith('.ris') for x in n))
 
         # a third browser, with a library of its own, meeting boss's: asked; imported, in a collection of its own
         c = browse(); c.take(str(ROOT / 'tests/files/refs.bib')); expect(c.items).to_have_count(3)
@@ -150,7 +216,7 @@ try:
         expect(c.page.get_by_text('이 브라우저의 참고문헌을 계정의 새 컬렉션에 넣었습니다')).to_be_visible()
         _, colls = until(state, lambda s: any(x['name'] == '이 브라우저에서 가져옴' for x in s[1].values()))
         until(state, lambda s: len(s[0]) == 6)
-        until(lambda: boss.get('/api/bibcat/files').json()['files'], lambda f: len(f) == 2)  # (before.pdf: there now)
+        until(lambda: has(b'%PDF-1.4\n% attached before connecting\n%%EOF'), bool)  # (before.pdf: there now)
         expect(a.page.locator('[data-section=collection]', has_text='이 브라우저에서 가져옴')).to_be_visible(timeout=15_000); expect(a.items).to_have_count(6, timeout=15_000)
 
         # pdfcat, through the server: a paper at an address opened in it from the menu (its "Open in pdfcat"), no tab opened
@@ -194,14 +260,15 @@ try:
         files = idb_files = lambda x: x.page.evaluate("new Promise((done) => { const r = indexedDB.open('bibcat'); r.onsuccess = () => { const g = r.result.transaction('files').objectStore('files').count(); g.onsuccess = () => done(g.result) } })")
         blocked = [True]
         def block(route):
-            if route.request.method == 'PUT' and blocked[0]: return route.abort()
+            if route.request.method in ('PUT', 'POST') and blocked[0]: return route.abort()
             route.continue_()
-        b.page.context.route(re.compile(r'.*/api/bibcat/files/[0-9a-f]{64}$'), block)
+        # (2.1: to the storage; the old way too, should it fall back)
+        b.page.context.route(re.compile(r'.*/api/bibcat/(files/[0-9a-f]{64}|store/uploads.*)$'), block)
         b.items.filter(has_text='Deep Learning, the book').first.click()
-        b.details.locator('input[type=file]').set_input_files([{'name': 'retried.pdf', 'mimeType': 'application/pdf', 'buffer': b'%PDF-1.4\n% sent again\n%%EOF'}])
+        b.details.locator('input[type=file]').set_input_files([{'name': 'retried.pdf', 'mimeType': 'application/pdf', 'buffer': b'%PDF-1.4\n% sent again\n%%EOF'}]); here(b)
         b.account.click(); expect(b.page.locator('#account-unsent')).to_contain_text('1개', timeout=15_000)
         blocked[0] = False; b.page.locator('#account-unsent').get_by_role('button', name='지금 보내기').dispatch_event('click')
-        until(lambda: boss.get('/api/bibcat/files').json()['files'], lambda f: len(f) == 3)
+        until(lambda: has(b'%PDF-1.4\n% sent again\n%%EOF'), bool)
         expect(b.page.locator('#account-unsent')).to_have_count(0, timeout=15_000); b.page.keyboard.press('Escape')
 
         # a collection shared: boss's "공동 연구", with a reference filed only there (it goes with it) and one filed elsewhere too (copied)
@@ -233,8 +300,13 @@ try:
         theirs = d.page.locator('[data-received] [data-section=collection]', has_text='공동 연구'); expect(theirs).to_be_visible(timeout=15_000)
         theirs.click(); expect(d.items).to_have_count(2, timeout=15_000); expect(d.page.locator('h1 .ws-readonly')).to_contain_text('편집 가능')
         # (its PDF, attached by boss: cat has it too, from boss's files on the server, as the share's data names it)
-        d.items.filter(has_text='Deep Learning, the book').click(); d.details.get_by_role('button', name='retried.pdf', exact=True).click()
+        d.items.filter(has_text='Deep Learning, the book').click(); d.details.get_by_role('button', name='Deep Learning, the book.pdf', exact=True).click()
         until(lambda: idb_files(d), lambda n: n >= 1)
+        # (boss trashes it in dbcat: cat's told so, and can't bring it back, nor see where it was; it's boss's)
+        theirs_node = has(b'%PDF-1.4\n% sent again\n%%EOF')['node']; expect(d.details.locator('[data-path]')).to_have_count(0)
+        boss.delete(f'/api/dbcat/store/{theirs_node}').raise_for_status(); d.page.mouse.move(5, 5); d.details.locator('[data-attachment]').hover()  # (asked as it's about to be opened)
+        expect(d.details.locator('[data-said]')).to_have_text('주인이 휴지통에 넣음', timeout=15_000); expect(d.details.locator('[data-restore]')).to_have_count(0)
+        boss.post(f'/api/dbcat/store/{theirs_node}/restore').raise_for_status()
         # what one changes, the other has
         d.items.filter(has_text='BERT').click(); f = d.details.locator('[data-field=title]'); f.fill('BERT, shared'); f.press('Tab')
         joint.click(); expect(b.items.filter(has_text='BERT, shared')).to_have_count(1, timeout=15_000)
@@ -250,11 +322,31 @@ try:
         expect(b.page.locator('h1 .ws-share')).to_have_count(0)
 
         # disconnected (asked once more, as tabcat asks it): the account's library leaves this browser, with its PDFs; the others keep theirs
+        # (with one attached that the server hasn't yet: it leaves with the rest, kept for boss alone, and is sent once boss is back here)
+        late, off = b'%PDF-1.4\n% not sent yet\n%%EOF', [True]
+        a.page.context.route(re.compile(r'.*/api/bibcat/store/uploads.*$'), lambda route: route.abort() if off[0] else route.continue_())
+        a.items.filter(has_text='Sent From pdfcat').click(); a.details.locator('input[type=file]').set_input_files([{'name': 'late.pdf', 'mimeType': 'application/pdf', 'buffer': late}]); here(a)
+        expect(a.details.get_by_role('button', name='late.pdf', exact=True)).to_be_visible(); until(state, lambda s: any(f['name'] == 'late.pdf' for i in s[0].values() for f in i.get('files', [])))
         a.account.click(); a.page.wait_for_selector('#account-disconnect', state='visible'); a.page.click('#account-disconnect')
         expect(a.page.locator('#confirm')).to_contain_text('연결을 끊을까요'); a.page.click('#confirm-ok')
-        expect(a.page.locator('#account-connect')).to_be_visible(timeout=15_000); a.page.keyboard.press('Escape'); expect(a.account).to_have_text('계정')
+        expect(a.page.locator('#account-connect')).to_be_visible(timeout=15_000); expect(a.page.locator('#confirm')).to_have_count(0); a.page.keyboard.press('Escape'); expect(a.account).to_have_text('계정')
         expect(a.items).to_have_count(0, timeout=15_000); expect(a.page.get_by_role('heading', name='라이브러리가 비어 있습니다')).to_be_visible()
         a.page.reload(); expect(a.page.get_by_role('heading', name='라이브러리가 비어 있습니다')).to_be_visible(); expect(a.items).to_have_count(0)
+        assert idb_files(a) == 0 and not has(late); off[0] = False
+        connect(a, 'boss'); until(lambda: has(late), bool, 30)
+        # (and switched straight to another account: none of boss's here meanwhile; back as boss, it's sent)
+        later = late + b' 2'; off[0] = True
+        a.items.filter(has_text='Sent From pdfcat').click(); a.details.locator('input[type=file]').set_input_files([{'name': 'later.pdf', 'mimeType': 'application/pdf', 'buffer': later}]); here(a)
+        until(state, lambda s: any(f['name'] == 'later.pdf' for i in s[0].values() for f in i.get('files', [])))
+        def switch(name):
+            a.account.click(); a.page.wait_for_selector('#account-switch', state='visible'); a.page.click('#account-switch'); a.page.wait_for_url(lambda u: u.startswith(SRV), timeout=15_000)
+            allow(a.page, name); a.page.wait_for_url(lambda u: u.startswith(home), timeout=15_000); expect(a.account).to_have_attribute('aria-label', name, timeout=15_000)
+        switch('cat'); expect(a.items).to_have_count(1, timeout=15_000); assert idb_files(a) == 0 and not has(later); off[0] = False; a.page.wait_for_timeout(1500); assert not has(later)
+        switch('boss'); until(lambda: has(later), bool, 30)
+        them = httpx.Client(base_url=SRV); them.post('/api/core/login', json={'username': 'cat', 'password': PASSWORD}).raise_for_status()
+        assert not {hashlib.sha256(x).hexdigest() for x in (late, later)} & {f['hash'] for f in them.get('/api/bibcat/files').json()['files']}  # (to boss only)
+        a.account.click(); a.page.wait_for_selector('#account-disconnect', state='visible'); a.page.click('#account-disconnect'); a.page.click('#confirm-ok')
+        expect(a.page.locator('#account-connect')).to_be_visible(timeout=15_000); expect(a.items).to_have_count(0, timeout=15_000)
         assert a.page.evaluate("new Promise((done) => { const r = indexedDB.open('bibcat'); r.onsuccess = () => { const g = r.result.transaction('files').objectStore('files').count(); g.onsuccess = () => done(g.result) } })") == 0
         b.page.locator('[data-section=all]').click(); expect(b.items).to_have_count(8); assert len(state()[0]) == 6  # (two in the shared collection: its share's, not the account's own)
         if shots: c.page.screenshot(path=shots / 'hub-c.png')

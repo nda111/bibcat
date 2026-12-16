@@ -4,13 +4,15 @@ import { openInPdfcat, paperAt } from './pdfcat'
 import { PdfcatMark } from './icons'
 import { transitions } from '@corecat/ui/motion'
 import { cn } from 'cn'
-import { Check, ExternalLink, File, FileText, FolderPlus, Paperclip, Quote, RotateCcw, Trash2, X } from 'lucide-react'
+import { Check, ExternalLink, File, FileText, FolderPlus, HardDrive, Paperclip, Quote, RotateCcw, Trash2, X } from 'lucide-react'
 import { AnimatePresence, motion, useIsPresent } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { t, type TextKey } from './i18n'
-import { changeItems, fileOf, keepFile, restore, trash, useLibrary, type Attachment, type Csl, type Item, type Name } from './library'
-import { fetchFile, sendFile } from './sync'
+import { changeItems, restore, trash, useLibrary, type Attachment, type Csl, type Item, type Name } from './library'
+import { attach, attachFromDrive, bringBack, detach } from './drive'
+import { fileFor, files, stateOf, useDrive, useDriveSeen } from './sync'
+import { useConn } from './hub'
 
 /** The kinds of reference there are to choose from (CSL's, the ones most often met) */
 export const TYPES = ['article-journal', 'paper-conference', 'article', 'book', 'chapter', 'thesis', 'report', 'webpage', 'dataset', 'software', 'manuscript', 'patent'] as const
@@ -34,16 +36,47 @@ const names = (text: string): Name[] => text.split('\n').map((l) => l.trim()).fi
 
 /** Opens an attached file: kept here, or fetched from the server */
 export async function openFile(a: Attachment) {
-  const blob = await fileOf(a, fetchFile)
+  const blob = await fileFor(a)
   if (!blob) return void toast.error(t('fileMissing', { name: a.name }))
   const url = URL.createObjectURL(blob.type ? blob : new Blob([blob], { type: /\.pdf$/i.test(a.name) ? 'application/pdf' : 'application/octet-stream' }))
   window.open(url, '_blank', 'noopener')
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
-/** Files attached to a reference: kept here (and on the server) */
-export async function attach(id: string, files: File[]) {
-  const added = await Promise.all(files.map(async (f) => { const a = await keepFile(f); void sendFile(a.hash, f); return a }))
-  changeItems([id], (i) => ({ files: [...i.files, ...added.filter((a) => !i.files.some((f) => f.hash === a.hash))] }))
+// An attachment's row stays the same one as its file gets its place on the server, or a new version (its node, its hash then others)
+const rows = new Map<string, number>()
+let rowsMade = 0
+const rowOf = (item: string, f: Attachment) => {
+  const known = [f.node, f.hash].filter((x): x is string => !!x).map((x) => `${item} ${x}`), key = known.map((x) => rows.get(x)).find((x) => x !== undefined) ?? ++rowsMade
+  for (const x of known) rows.set(x, key)
+  return key
+}
+
+/** One attached, as its file is now: where it is in the person's files; in the trash, that's said, with Restore (another member's, in a shared
+ *  collection: that its owner put it there, and no more, as it isn't this account's) */
+function AttachmentRow({ item, f }: { item: Item; f: Attachment }) {
+  const drive = useDrive(), seen = useDriveSeen(), mine = !!f.node && drive.has(f.node), [path, setPath] = useState(''), [theirs, setTheirs] = useState(''), [asked, setAsked] = useState(0)
+  const trashed = mine ? drive.get(f.node!)!.state === 'trash' : theirs === 'trash', pdf = /\.pdf$/i.test(f.name) || !/\.[^.\s]{1,7}$/.test(f.name)
+  useEffect(() => {
+    let off = false
+    if (mine) void files.get(f.node!).then((n) => { if (!off) setPath((n.path ?? []).map((p, k) => (k ? p.name : t('myFiles'))).join(' / ')) }, () => {})
+    else if (item.share && seen) void stateOf(f.hash).then((s) => { if (!off) setTheirs(s) }, () => {})
+    return () => { off = true }
+  }, [mine, f.node, f.hash, item.share, seen, asked])
+  return (
+    <div data-attachment data-trashed={trashed || undefined} onPointerEnter={mine || !item.share ? undefined : () => setAsked((n) => n + 1) /* (another's: this account isn't told as it changes, so it's asked as it's about to be opened) */} className="group flex items-center gap-2 py-0.5 text-sm">
+      <button type="button" disabled={trashed} className="enabled:hover:text-primary flex min-w-0 flex-1 items-center gap-2 text-left transition-[color,opacity] disabled:opacity-60" aria-label={f.name} title={path ? `${path} / ${f.name}` : f.name} onClick={() => void openFile(f)}>
+        {pdf ? <FileText className="text-primary size-4 shrink-0" /> : <File className="text-primary size-4 shrink-0" />}
+        <span className="flex min-w-0 flex-col">
+          <span className="truncate">{f.name}</span>
+          {trashed ? <span data-said className="text-muted-foreground text-xs break-keep">{t(mine ? 'fileTrashed' : 'fileTrashedTheirs')}</span> : path && <span data-path className="text-muted-foreground truncate text-xs">{path}</span>}
+        </span>
+      </button>
+      {trashed && mine && <Button variant="outline" size="xs" data-restore onClick={() => void bringBack(f)}><RotateCcw /> {t('restore')}</Button>}
+      {pdf && !trashed && <Button variant="ghost" size="xs" data-pdfcat title={t('openInPdfcat')} className="text-muted-foreground hover:text-primary h-6 gap-1 px-1.5 text-xs" onClick={() => openInPdfcat(f, paperAt(item.csl))}><PdfcatMark className="size-3.5" /> pdfcat</Button>}
+      <span className="text-muted-foreground text-xs whitespace-nowrap tabular-nums">{f.size < 1e6 ? `${Math.max(1, Math.round(f.size / 1e3))} KB` : `${(f.size / 1e6).toFixed(1)} MB`}</span>
+      <Button variant="ghost" size="icon-xs" aria-label={t('detach', { name: f.name })} onClick={() => void detach(item, f, mine)}><X /></Button>
+    </div>
+  )
 }
 
 /** A field that's committed as it's typed (a moment after the last key), so the list shows it at once; and as it's left */
@@ -96,7 +129,7 @@ function TagInput({ item }: { item: Item }) {
           >
             {offered.map((x, k) => (
               <li
-                key={x} role="option" aria-selected={k === at} onPointerDown={(e) => { e.preventDefault(); add(x) }} onPointerEnter={() => setAt(k)}
+                key={x} role="option" aria-selected={k === at} onPointerDown={(e) => e.preventDefault()} onClick={() => add(x)} onPointerEnter={() => setAt(k)}
                 className={cn('flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm transition-colors duration-150', k === at && 'bg-accent')}
               >
                 <span className="text-muted-foreground">#</span>{x}
@@ -140,6 +173,7 @@ export function DetailsWidth({ onWidth }: { onWidth: (px: number) => void }) {
 /** One reference, all of it, to be changed: committed as it's written. Saved (Ctrl+Enter), it's closed (`onClose`); that's offered once
  * something's changed. */
 export function Details({ item, onCite, onClose }: { item: Item; onCite: () => void; onClose: () => void }) {
+  const conn = useConn(), online = !!conn.hub.server && !!conn.hub.user
   const library = useLibrary(), picker = useRef<HTMLInputElement>(null), box = useRef<HTMLDivElement>(null)
   // (as it was when it was opened: changed since, or being written now, there's something to save)
   const [opened, setOpened] = useState({ id: item.id, modified: item.modified }), [typing, setTyping] = useState(false)
@@ -204,20 +238,16 @@ export function Details({ item, onCite, onClose }: { item: Item; onCite: () => v
           <>
             <AnimatePresence initial={false}>
               {item.files.map((f) => (
-                <motion.div key={f.hash} layout initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={transitions.base} className="overflow-hidden">
-                  <div data-attachment className="group flex items-center gap-2 py-0.5 text-sm">
-                    <button type="button" className="hover:text-primary flex min-w-0 flex-1 items-center gap-2 text-left transition-colors" onClick={() => void openFile(f)}>
-                      {/\.pdf$/i.test(f.name) ? <FileText className="text-primary size-4 shrink-0" /> : <File className="text-primary size-4 shrink-0" />} <span className="truncate">{f.name}</span>
-                    </button>
-                    {/\.pdf$/i.test(f.name) && <Button variant="ghost" size="xs" data-pdfcat title={t('openInPdfcat')} className="text-muted-foreground hover:text-primary h-6 gap-1 px-1.5 text-xs" onClick={() => openInPdfcat(f, paperAt(item.csl))}><PdfcatMark className="size-3.5" /> pdfcat</Button>}
-                    <span className="text-muted-foreground text-xs tabular-nums">{f.size < 1e6 ? `${Math.max(1, Math.round(f.size / 1e3))} KB` : `${(f.size / 1e6).toFixed(1)} MB`}</span>
-                    <Button variant="ghost" size="icon-xs" aria-label={t('detach', { name: f.name })} onClick={() => changeItems([item.id], (i) => ({ files: i.files.filter((x) => x.hash !== f.hash) }))}><X /></Button>
-                  </div>
+                <motion.div key={rowOf(item.id, f)} layout initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={transitions.base} className="overflow-hidden">
+                  <AttachmentRow item={item} f={f} />
                 </motion.div>
               ))}
             </AnimatePresence>
             <input ref={picker} type="file" multiple hidden onChange={(e) => { const files = [...(e.currentTarget.files ?? [])]; e.currentTarget.value = ''; if (files.length) void attach(item.id, files) }} />
-            <Button size="sm" variant="ghost" className="text-muted-foreground self-start" onClick={() => picker.current?.click()}><Paperclip /> {t('attach')}</Button>
+            <div className="flex flex-wrap">
+              <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => picker.current?.click()}><Paperclip /> {t('attach')}</Button>
+              {online && <Button size="sm" variant="ghost" data-from-drive className="text-muted-foreground" onClick={() => void attachFromDrive(item.id)}><HardDrive /> {t('attachFromDrive')}</Button>}
+            </div>
           </>
         ))}
 

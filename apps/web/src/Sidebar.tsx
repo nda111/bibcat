@@ -6,16 +6,17 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { ScrollArea } from '@corecat/ui/components/scroll-area'
 import { transitions } from '@corecat/ui/motion'
 import { cn } from 'cn'
-import { ChevronRight, CopyCheck, Folder, FolderSymlink, Users, FolderPlus, Hash, Info, Inbox, Library, MonitorDown, SearchCheck, ShieldCheck, Trash2 } from 'lucide-react'
+import { ChevronRight, CopyCheck, Folder, FolderSymlink, Users, FolderPlus, Hash, Inbox, Library, SearchCheck, ShieldCheck, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { install, useInstallable } from './install'
+import { SIDE_ROW, SideFoot, SideHead, SideRow } from '@corecat/ui/components/app-sidebar'
 import { useKept } from './kept'
 import { FadeText } from './FadeText'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { drag } from './drag'
 import { AboutDialog } from './About'
-import { LANGS, setLang, t, useLang } from './i18n'
+import { currentLang, LANGS, setLang, t, useLang } from './i18n'
 import { LanguageIcon, Logo } from './icons'
 import { item } from './commands'
 import { addCollection, byRank, moveCollection, erase, removeCollection, removeTag, renameCollection, renameTag, restore, useLibrary, libraryStore, type Collection, type Item } from './library'
@@ -66,10 +67,11 @@ export function Sidebar({ section, onSection, onPicked, act }: { section: Sectio
       <button
         type="button" data-section={to.kind} data-drop={extra.drop} aria-current={on || undefined} data-chosen={extra.chosen || undefined} onClick={(e) => (extra.click ? extra.click(e) : (setChosen(new Set()), go(to)))}
         style={{ paddingLeft: 12 + (extra.depth ?? 0) * 14 }}
-        className={cn('hover:bg-accent/70 data-[drop-into]:bg-primary/15 data-[drop-into]:ring-primary/50 flex h-8 w-full min-w-0 items-center gap-2 rounded-md pr-2.5 text-left text-sm transition-[background-color,color,box-shadow] duration-200 outline-none data-[drop-into]:ring-2', on && 'bg-selected text-primary hover:bg-selected', extra.chosen && !on && 'bg-selected/60 ring-primary/30 ring-1')}
+        // (as every app's sidebar row (corecat's SideRow: 36px, muted, lit where the app is), with what bibcat's rows do besides)
+        className={cn('text-muted-foreground hover:text-foreground hover:bg-accent/70 data-[drop-into]:bg-primary/15 data-[drop-into]:ring-primary/50 flex h-9 w-full min-w-0 items-center gap-2.5 rounded-md pr-2.5 text-left text-sm transition-[background-color,color,box-shadow] duration-200 outline-none data-[drop-into]:ring-2', on && 'bg-selected text-foreground hover:bg-selected font-medium', extra.chosen && !on && 'bg-selected/60 ring-primary/30 ring-1')}
       >
         {extra.before}
-        <span className="text-muted-foreground shrink-0 transition-colors duration-200 [[aria-current]_&]:text-primary [&_svg]:size-4">{icon}</span>
+        <span className="shrink-0 [&_svg]:size-4">{icon}</span>
         <FadeText className="flex-1">{label}</FadeText>
         {n !== null && <span className="text-muted-foreground shrink-0 text-[11px] whitespace-nowrap tabular-nums">{n ? <ChangingText keeps="digits" text={String(n)} /> : ''}</span>}
         {/* (the fold's arrow, or its room kept: every row's count on one line, the collections' add button's too) */}
@@ -195,9 +197,7 @@ export function Sidebar({ section, onSection, onPicked, act }: { section: Sectio
   return (
     <nav aria-label={t('library')} className="bg-muted flex h-full min-h-0 flex-col">
       {!onPicked && (
-        <div className="flex h-12 shrink-0 items-center gap-2 px-3">
-          <Logo className="text-primary size-7" /> <span className="text-primary text-lg font-bold">bibcat</span>
-        </div>
+        <SideHead logo={<Logo className="size-7 shrink-0" />} name="bibcat" />
       )}
       <ScrollArea slim className="flex-1">
         <div className="flex flex-col gap-0.5 px-2 pt-1 pb-3">
@@ -243,31 +243,29 @@ export function Sidebar({ section, onSection, onPicked, act }: { section: Sectio
         <AnimatePresence initial={false}>
           {toolsShown !== 'folded' && (
             <motion.div key="tools" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={transitions.base} className="flex flex-col gap-0.5 overflow-hidden">
-              <Button variant="ghost" className="mt-0.5 w-full justify-start gap-2.5 px-3! font-normal [&_svg]:text-muted-foreground" onClick={() => { act.search(); onPicked?.() }}><SearchCheck /> {t('advancedSearch')}</Button>
-              <Button variant="ghost" className="w-full justify-start gap-2.5 px-3! font-normal [&_svg]:text-muted-foreground" onClick={() => { act.tidy(); onPicked?.() }}><CopyCheck /> {t('tidyUp')}</Button>
-              <Button variant="ghost" className="w-full justify-start gap-2.5 px-3! font-normal [&_svg]:text-muted-foreground" onClick={() => { act.verifyAll(); onPicked?.() }}><ShieldCheck /> {t('verifyAll')}</Button>
+              <SideRow className="mt-0.5" icon={<SearchCheck />} label={t('advancedSearch')} onClick={() => { act.search(); onPicked?.() }} />
+              <SideRow icon={<CopyCheck />} label={t('tidyUp')} onClick={() => { act.tidy(); onPicked?.() }} />
+              <SideRow icon={<ShieldCheck />} label={t('verifyAll')} onClick={() => { act.verifyAll(); onPicked?.() }} />
             </motion.div>
           )}
         </AnimatePresence>
       </div>
-      <div className="flex shrink-0 flex-col gap-0.5 border-t px-2 py-2">
-        <MailButton className="text-muted-foreground w-full justify-start gap-2.5 px-3!" />
-        <AccountButton onOpen={() => setAccount(true)} />
-        <AccountDialog open={account} onClose={() => setAccount(false)} />
-        {/* (as pdfcat's: only while it can be, not once it's installed, nor in the app itself) */}
-        {installable && (
-          <Button variant="ghost" className="text-muted-foreground w-full justify-start gap-2.5 px-3!" title={t('installText')} onClick={() => void install().then((done) => { if (done) toast.success(t('installed'), { duration: 8_000 }) }).catch(console.error)}>
-            <MonitorDown /> {t('installAppShort')}
-          </Button>
+      {/* (every app's foot, in the one order: Install the app (while it can be: not once it's installed, nor in the app itself), Mailbox,
+          Account, Language, About; corecat's words) */}
+      <SideFoot
+        className="border-t px-2 py-2" lang={currentLang()}
+        install={installable ? () => void install().then((done) => { if (done) toast.success(t('installed'), { duration: 8_000 }) }).catch(console.error) : null}
+        mail={<MailButton className={SIDE_ROW} />}
+        account={<AccountButton onOpen={() => setAccount(true)} />}
+        language={(
+          <ChoiceMenu fit label={t('language')} value={lang} options={[{ value: 'auto', label: t('languageAuto') }, ...LANGS]} onChange={setLang}>
+            <SideRow icon={<LanguageIcon />} label={LANGS.find((l) => l.value === currentLang())?.label ?? t('language')} />
+          </ChoiceMenu>
         )}
-        <ChoiceMenu fit label={t('language')} value={lang} options={[{ value: 'auto', label: t('languageAuto') }, ...LANGS]} onChange={setLang}>
-          <Button variant="ghost" className="text-muted-foreground w-full justify-start gap-2.5 px-3!"><LanguageIcon /> {LANGS.find((l) => l.value === lang)?.label ?? t('language')}</Button>
-        </ChoiceMenu>
-        <Button variant="ghost" className="text-muted-foreground w-full justify-start gap-2.5 px-3!" onClick={() => setAbout(true)}>
-          <Info /> {t('about')} <span className="text-muted-foreground/70 ml-auto text-[11px] font-normal">v{__VERSION__}</span>
-        </Button>
-        <AboutDialog open={about} onClose={() => setAbout(false)} />
-      </div>
+        about={() => setAbout(true)}
+      />
+      <AccountDialog open={account} onClose={() => setAccount(false)} />
+      <AboutDialog open={about} onClose={() => setAbout(false)} />
       <Dialog open={!!asking} onOpenChange={(now) => { if (!now) setAsking(null) }}>
         <DialogContent data-confirm className="sm:max-w-md" showCloseButton={false} onOpenAutoFocus={(e) => { e.preventDefault(); (e.currentTarget as HTMLElement).querySelector<HTMLElement>('[data-yes]')?.focus() }}>
           <DialogHeader>

@@ -1,7 +1,7 @@
 import { Button } from '@corecat/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@corecat/ui/components/dialog'
 import { Spinner } from '@corecat/ui/components/spinner'
-import { Copy, Download, FileUp, Folder, PenLine, Search } from 'lucide-react'
+import { Copy, Download, FileUp, Folder, FolderOpen, FolderPlus, PenLine, Search } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Checkbox } from '@corecat/ui/components/checkbox'
 import { ScrollArea } from '@corecat/ui/components/scroll-area'
@@ -9,9 +9,12 @@ import { cn } from 'cn'
 import { toast } from 'sonner'
 import { cite, citeInText, FORMATS, parse, STYLES, write, type Format, type Incoming, type LibraryFile, type Style } from './formats'
 import { authorsOf, yearOf } from './library'
+import { saveToDrive } from './drive'
 import { t } from './i18n'
 import { useKept } from './kept'
-import { addCollection, addItems, libraryStore, type Csl, type Item } from './library'
+import { addCollection, addItems, byRank, libraryStore, useLibrary, type Collection, type Csl, type Item } from './library'
+import { FadeText } from './FadeText'
+import { roleOf } from './shares'
 import { identify, lookUp } from './lookup'
 import { Appear, MineSection, OnlineSection } from './online'
 import { AnimatePresence } from 'motion/react'
@@ -144,14 +147,18 @@ export function CiteDialog({ items: given, onClose }: { items: Item[] | null; on
 }
 
 /** Downloads them, in a format another program reads */
-export function ExportDialog({ items: given, name, onClose }: { items: Item[] | null; name: string; onClose: () => void }) {
-  const items = useHeld(given)
-  const [as, setAs] = useKept<Format>('export', 'bibtex')
+/** (`drive`: into the person's files on the server instead, where they say: as BibTeX or RIS) */
+export function ExportDialog({ items: given, name, drive: toDrive = false, onClose }: { items: Item[] | null; name: string; drive?: boolean; onClose: () => void }) {
+  const items = useHeld(given), drive = useHeld(given ? { to: toDrive } : null)?.to ?? false
+  const [kept, setAs] = useKept<Format>('export', 'bibtex')
+  const formats = drive ? FORMATS.filter((f) => f.value === 'bibtex' || f.value === 'ris') : FORMATS, as = formats.some((f) => f.value === kept) ? kept : 'bibtex'
   function save() {
     if (!given || !items) return
-    const f = FORMATS.find((x) => x.value === as)!, a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob([write(items, as, libraryStore.get().collections)], { type: f.type }))
-    a.download = `${name.replace(/[\\/:*?"<>|]/g, '_') || 'bibcat'}.${f.ext}`
+    const f = FORMATS.find((x) => x.value === as)!, text = write(items, as, libraryStore.get().collections), called = `${name.replace(/[\\/:*?"<>|]/g, '_').slice(0, 150) || 'bibcat'}.${f.ext}`
+    if (drive) { onClose(); return void saveToDrive(text, called, f.type) }
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([text], { type: f.type }))
+    a.download = called
     document.body.append(a)
     a.click()
     a.remove()
@@ -161,9 +168,9 @@ export function ExportDialog({ items: given, name, onClose }: { items: Item[] | 
   return (
     <Dialog open={!!given} onOpenChange={(now) => { if (!now) onClose() }}>
       <DialogContent data-export className="sm:max-w-md">
-        <DialogHeader><DialogTitle>{t('exportTitle', { n: String(items?.length ?? 0) })}</DialogTitle><DialogDescription className="break-keep">{t('exportText')}</DialogDescription></DialogHeader>
-        <Pills label={t('format')} value={as} onChange={setAs} options={FORMATS} />
-        <DialogFooter><Button onClick={save}><Download /> {t('download')}</Button></DialogFooter>
+        <DialogHeader><DialogTitle>{t(drive ? 'exportDriveTitle' : 'exportTitle', { n: String(items?.length ?? 0) })}</DialogTitle><DialogDescription className="break-keep">{t('exportText')}</DialogDescription></DialogHeader>
+        <Pills label={t('format')} value={as} onChange={setAs} options={formats} />
+        <DialogFooter><Button data-save onClick={save}>{drive ? <FolderOpen /> : <Download />} {t(drive ? 'exportPick' : 'download')}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   )
@@ -255,6 +262,33 @@ export function ImportDialog({ what, onClose, onImport }: { what: Importing | nu
 }
 
 /** Asked first: what's about to be done, which can't be undone */
+/** Put in a collection, chosen here: what dragging does with a mouse. A phone's, where a finger carries nothing. Those one may only read aren't offered */
+export function IntoDialog({ ids: given, onInto, onNew, onClose }: { ids: string[] | null; onInto: (collection: string, ids: string[]) => void; onNew: (ids: string[]) => void; onClose: () => void }) {
+  const library = useLibrary(), ids = useHeld(given)
+  const rows = (parent: string | null, depth: number): { c: Collection; depth: number }[] => [...library.collections.values()]
+    .filter((c) => (c.parent && library.collections.has(c.parent) ? c.parent : null) === parent).sort(byRank).flatMap((c) => [{ c, depth }, ...rows(c.id, depth + 1)])
+  const all = rows(null, 0).filter(({ c }) => roleOf(c.share) !== 'viewer')
+  return (
+    <Dialog open={!!given} onOpenChange={(now) => { if (!now) onClose() }}>
+      <DialogContent data-into className="sm:max-w-md">
+        <DialogHeader><DialogTitle>{t('intoTitle', { n: String(ids?.length ?? 0) })}</DialogTitle><DialogDescription className="break-keep">{t('intoText')}</DialogDescription></DialogHeader>
+        {all.length > 0 && (
+          <ScrollArea className="-mx-2 max-h-[50dvh]">
+            <div className="flex flex-col">
+              {all.map(({ c, depth }) => (
+                <button key={c.id} type="button" data-into-collection={c.id} onClick={() => { if (given) onInto(c.id, given); onClose() }} style={{ paddingLeft: 10 + Math.min(depth, 6) * 14 }} className="hover:bg-accent/60 active:bg-accent flex h-10 w-full min-w-0 items-center gap-2.5 rounded-md pr-2.5 text-left text-sm transition-colors">
+                  <Folder className="text-primary size-4 shrink-0" /><FadeText className="flex-1">{c.name}</FadeText>
+                </button>
+              ))}
+            </div>
+          </ScrollArea>
+        )}
+        <DialogFooter><Button variant="outline" data-into-new onClick={() => { onClose(); if (given) onNew(given) }}><FolderPlus /> {t('collectionNew')}</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 export function Confirm({ open, title, text, action, onYes, onClose }: { open: boolean; title: string; text: string; action: string; onYes: () => void; onClose: () => void }) {
   return (
     <Dialog open={open} onOpenChange={(now) => { if (!now) onClose() }}>

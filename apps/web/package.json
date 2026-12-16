@@ -1,6 +1,6 @@
 {
   "name": "@bibcat/web",
-  "version": "2.0.5",
+  "version": "2.1.0-dev.12",
   "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
@@ -16,8 +16,8 @@
     "@citation-js/plugin-bibtex": "^0.7.18",
     "@citation-js/plugin-csl": "^0.7.18",
     "@citation-js/plugin-ris": "^0.7.18",
-    "@corecat/client": "https://github.com/nda111/corecat/releases/download/v1.5.1/corecat-client-1.5.1.tgz",
-    "@corecat/ui": "https://github.com/nda111/corecat/releases/download/v1.5.1/corecat-ui-1.5.1.tgz",
+    "@corecat/client": "file:../../../corecat/client",
+    "@corecat/ui": "file:../../../corecat/ui",
     "cn": "^0.5.2",
     "harfbuzzjs": "^1.6.4",
     "lucide-react": "^1.88.0",

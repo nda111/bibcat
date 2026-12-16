@@ -1,20 +1,23 @@
 import { ActionMenu, type MenuItem } from '@corecat/ui/components/action-menu'
 import { ButtonMenu } from '@corecat/ui/components/button-menu'
+import { Checkbox } from '@corecat/ui/components/checkbox'
 import { ChangingText } from '@corecat/ui/components/changing-text'
-import { ScrollArea } from '@corecat/ui/components/scroll-area'
+import { ScrollArea, type ScrollAreaHandle } from '@corecat/ui/components/scroll-area'
+import { startBoxing } from '@corecat/ui/lib/marquee'
 import { press } from '@corecat/ui/lib/press'
 import { Appear, SectionHead } from './online'
 import { live, sharedIn } from './shares'
 import { sharedWithOthers, useShareLive } from '@corecat/ui/share'
 import { transitions } from '@corecat/ui/motion'
 import { cn } from 'cn'
-import { ArrowUp, Check, ChevronRight, Columns3, Folder, Link2, MoveHorizontal, Paperclip, Users } from 'lucide-react'
+import { ArrowUp, Check, ChevronRight, Columns3, Folder, Link2, MoreVertical, MoveHorizontal, Paperclip, Users } from 'lucide-react'
 import { VERDICTS } from './verify/check'
 import { checkedOf } from './verify/store'
 import { LOOKS } from './verify/verdicts'
 import { useKept } from './kept'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { isCoarse } from './compact'
 import { FadeText } from './FadeText'
 import { useItemTip } from './ItemTip'
 import { drag, dropOf, type Drop } from './drag'
@@ -72,7 +75,9 @@ type Props = {
   items: Item[]; /** each one's place in the library's own order, in what's shown */ numbers: Map<string, number>
   /** the collections in what's shown (a collection's own): above the references, as folders */ folders: { collection: Collection; count: number }[]
   onFolder: (id: string) => void
-  picked: Set<string>; onPick: (ids: Set<string>, focus?: string) => void; sort: Sort; onSort: (to: Sort) => void
+  picked: Set<string>; onPick: (ids: Set<string>, focus?: string) => void
+  /** a phone, picking: a tap picks one more, or one less. Else it opens the one tapped (`onOpen`) */ selecting: boolean; onOpen: (id: string) => void
+  sort: Sort; onSort: (to: Sort) => void
   menu: (ids: Set<string>) => MenuItem[][]; folderMenu: (c: Collection) => MenuItem[][]; compact: boolean; empty: ReactNode
   /** they can be put in order by hand (the trash's can't) */ ordered: boolean
   /** dropped on a collection, a folder, "not in a collection" or the trash */ onDrop: (ids: string[], on: Drop) => void
@@ -81,13 +86,13 @@ type Props = {
 
 /** The references of what's shown, as a table: clicked to pick one (Shift, Ctrl: several; or dragged over, from their numbers or from
  * where there are none); dragged by the pointer to a collection or a folder, or, in the library's own order, to another place there;
- * a right click for what can be done. A click where there are none picks none. */
-export function ItemList({ items, numbers, folders, onFolder, picked, onPick, sort, onSort, menu, folderMenu, compact, empty, ordered, onDrop, online }: Props) {
-  const shownOnce = useRef(false)
+ * a right click for what can be done. A click where there are none picks none. On a phone, a finger's: see touch(). */
+export function ItemList({ items, numbers, folders, onFolder, picked, onPick, selecting, onOpen, sort, onSort, menu, folderMenu, compact, empty, ordered, onDrop, online }: Props) {
+  const shownOnce = useRef(false), scroller = useRef<ScrollAreaHandle>(null)
   useEffect(() => { shownOnce.current = true }, [])
   const last = useRef<string | null>(null), anchor = useRef<string | null>(null), list = useRef<HTMLDivElement>(null), [cols, setCols] = useColumns()
   // (each turn of the arrow clockwise: the way it points, as many half turns as it's been turned)
-  const [turns, setTurns] = useState(sort.down ? 1 : 0), [band, setBand] = useState<{ top: number; height: number } | null>(null), [moving, setMoving] = useState(false)
+  const [turns, setTurns] = useState(sort.down ? 1 : 0), [covering, setCovering] = useState<ReadonlySet<string> | null>(null), box$ = useRef<HTMLDivElement>(null), [moving, setMoving] = useState(false)
   useEffect(() => { if (turns % 2 !== (sort.down ? 1 : 0)) setTurns((n) => n + 1) }, [sort.down])
   // (a column shown or hidden: there, at no width and unseen, while it widens and fades in, or narrows and fades out; the others slide)
   const [fading, setFading] = useState<ReadonlyMap<Col, 'in' | 'out'>>(new Map())
@@ -162,8 +167,8 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, so
     seen.observe(head)
     return () => seen.disconnect()
   }, [compact])
-  const latest = useRef({ picked, ids, ordered, sort, numbers, onDrop })
-  useEffect(() => { latest.current = { picked, ids, ordered, sort, numbers, onDrop } })
+  const latest = useRef({ picked, ids, ordered, sort, numbers, onDrop, selecting })
+  useEffect(() => { latest.current = { picked, ids, ordered, sort, numbers, onDrop, selecting } })
   // Where references carried would go (corecat's drag: see drag.ts): what takes them in the sidebar or a folder here (a collection,
   // "not in a collection", the trash: lit), or, in the library's own order, between two rows of the list (a line there)
   useEffect(() => drag.addResolver((p, at, el) => {
@@ -189,7 +194,16 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, so
   useEffect(() => setMoving(dragging?.kind === 'items'), [dragging])
 
   // ---- picking
+  const toggle = (id: string) => {
+    const next = new Set(latest.current.picked)
+    if (next.has(id)) next.delete(id); else next.add(id)
+    last.current = anchor.current = id
+    onPick(next, id)
+  }
+  /** On a phone or a narrow window: one more picked or one less, while picking; else the one tapped is opened, not picked */
+  const tapped = (id: string) => (latest.current.selecting ? toggle(id) : onOpen(id))
   function pickByClick(e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }, id: string) {
+    if (compact && !e.shiftKey && !e.ctrlKey && !e.metaKey) return tapped(id)
     if (e.shiftKey && anchor.current && ids.includes(anchor.current)) {
       const [a, b] = [ids.indexOf(anchor.current), ids.indexOf(id)].sort((x, y) => x - y)
       last.current = id
@@ -206,10 +220,13 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, so
   }
   function key(e: KeyboardEvent) {
     const step = { ArrowDown: 1, ArrowUp: -1, Home: -Infinity, End: Infinity, PageDown: 10, PageUp: -10 }[e.key]
-    if (step === undefined) return
+    if (step === undefined || e.ctrlKey || e.metaKey || e.altKey) return
     e.preventDefault()
     const at = last.current ? ids.indexOf(last.current) : -1, to = ids[Math.max(0, Math.min(ids.length - 1, at + step))]
     if (!to) return
+    // (already at the first or the last, and the key would go past it: the list bounces off that end; moving within it, it only scrolls
+    // as far as the one picked needs, never bouncing)
+    if (to === last.current && at >= 0 && !e.repeat) return void scroller.current?.feel.bounce(step < 0 ? -1 : 1)
     if (e.shiftKey) {
       const from = anchor.current && ids.includes(anchor.current) ? anchor.current : to, [a, b] = [ids.indexOf(from), ids.indexOf(to)].sort((x, y) => x - y)
       anchor.current = from
@@ -219,31 +236,75 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, so
   }
   useEffect(() => { if (last.current) list.current?.querySelector(`[data-item="${CSS.escape(last.current)}"]`)?.scrollIntoView({ block: 'nearest' }) }, [picked])
 
-  // Dragged over, from a row's number or from where there are none: all those between picked (with Ctrl, besides those already).
-  // Only clicked there: none picked.
+  // Dragged over, from a row's number or from where there are none, or with Ctrl from a row: a box drawn, and all it touches picked (with Ctrl, besides those
+  // already) as it's let go. Until then only the box and the rows it covers are seen to change (`covering`): what's picked, and all that
+  // hangs on it (the details, so the columns' widths), stays as it was, however the pointer wanders. Escape: as it was. Only clicked
+  // where there are none: none picked.
   function sweep(e: PointerEvent, on?: string) {
-    const box = list.current, start = e.clientY, before = e.ctrlKey || e.metaKey ? new Set(picked) : new Set<string>()
-    const rows = box ? [...box.querySelectorAll<HTMLElement>('[data-item]')] : []
+    const box = list.current, area = box?.closest<HTMLElement>('[data-scroller]'), before = e.ctrlKey || e.metaKey ? [...picked] : []
+    const rows = box ? [...box.querySelectorAll<HTMLElement>('[data-item]')] : [], at0 = box?.getBoundingClientRect()
+    // (where it was pressed, in the list: it stays there as the list scrolls)
+    const from = { x: e.clientX - (at0?.left ?? 0), y: e.clientY - (at0?.top ?? 0) }
+    let hit: string[] = [], said = '', drawn = () => {}
+    const pointer = e.pointerId
     press(e, {
-      slack: 4, scroller: box?.closest<HTMLElement>('[data-scroller]'),
-      click: () => { if (on) pickByClick(e, on); else if (!(e.target as Element).closest('[data-item]')) onPick(new Set()) },
-      start: () => { document.documentElement.classList.add('dragging'); getSelection()?.removeAllRanges() },
-      move: ({ y }) => {
-        if (!box) return
-        const top = Math.min(start, y), bottom = Math.max(start, y), r = box.getBoundingClientRect()
-        setBand({ top: top - r.top, height: bottom - top })
-        const hit = rows.filter((row) => { const b = row.getBoundingClientRect(); return b.bottom > top && b.top < bottom }).map((row) => row.dataset.item!)
-        if (hit[0]) anchor.current = hit[0]
-        onPick(new Set([...before, ...hit]), hit.at(-1))
+      slack: 4, scroller: area,
+      click: () => { if (on) onClick(e, () => pickByClick(e, on)); else if (!(e.target as Element).closest('[data-item]')) onPick(new Set()) },
+      start: () => { document.documentElement.classList.add('dragging'); drawn = startBoxing(pointer); getSelection()?.removeAllRanges() },
+      move: ({ x, y }) => {
+        const el = box$.current
+        if (!box || !area || !el) return
+        const r = box.getBoundingClientRect(), a = area.getBoundingClientRect()
+        // (to the pointer, as far as the list is seen; below its last row too)
+        const to = { x: Math.max(a.left, Math.min(a.right, x)) - r.left, y: Math.max(a.top, Math.min(a.bottom, y)) - r.top }
+        const left = Math.min(from.x, to.x), right = Math.max(from.x, to.x), top = Math.min(from.y, to.y), bottom = Math.max(from.y, to.y)
+        Object.assign(el.style, { display: 'block', left: `${left}px`, top: `${top}px`, width: `${right - left}px`, height: `${bottom - top}px` })
+        hit = rows.filter((row) => { const b = row.getBoundingClientRect(); return b.bottom > top + r.top && b.top < bottom + r.top && b.right > left + r.left && b.left < right + r.left }).map((row) => row.dataset.item!)
+        if (said === (said = `on ${hit.join()}`)) return
+        setCovering(new Set([...before, ...hit]))
       },
-      end: () => { setBand(null); document.documentElement.classList.remove('dragging') },
+      drop: () => {
+        const all = new Set([...before, ...hit])
+        if (hit[0]) anchor.current = hit[0]
+        onPick(all, hit.at(-1) ?? [...all][0])
+      },
+      end: () => { if (box$.current) box$.current.style.display = 'none'; setCovering(null); document.documentElement.classList.remove('dragging'); drawn() },
     })
+  }
+
+  // What a tap does, done on the click the browser makes of it, not as the finger lifts: done then, what opened would be under the finger
+  // by the time that click came, and be clicked itself (a reference opened, and its "Move to trash" pressed, by one tap). The click goes no
+  // further. (A mouse's comes to where it was pressed: done at once)
+  const clicks = useRef<() => void>(undefined)
+  function onClick(e: PointerEvent, act: () => void) {
+    if (e.pointerType === 'mouse') return act()
+    clicks.current?.()
+    const click = (c: MouseEvent) => { off(); c.preventDefault(); c.stopPropagation(); act() }
+    const off = () => { clearTimeout(timer); removeEventListener('click', click, { capture: true }); removeEventListener('pointerdown', off, { capture: true }) }
+    const timer = setTimeout(off, 1000)
+    clicks.current = off
+    addEventListener('click', click, { capture: true })
+    addEventListener('pointerdown', off, { capture: true })
+  }
+
+  // A finger on a phone (dbcat's, the same): held a moment, it's picked (and from then each tap picks one more, or one less); tapped, it's
+  // opened. Moved, it's the list that's scrolled: nothing is carried by a finger here
+  function touch(e: PointerEvent, id: string) {
+    const from = { x: e.clientX, y: e.clientY }
+    let held = false
+    const timer = setTimeout(() => { held = true; navigator.vibrate?.(12); toggle(id) }, 450)
+    const stop = () => { clearTimeout(timer); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', stop) }
+    const move = (m: globalThis.PointerEvent) => { if (Math.hypot(m.clientX - from.x, m.clientY - from.y) > 10) stop() }
+    // (held: picked already; a click that came of it is nothing's)
+    const up = () => { stop(); onClick(e, held ? () => {} : () => tapped(id)) }
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', stop)
   }
 
   // A row pressed: clicked, it's picked; dragged, those picked (it among them) are carried along, to wherever they're let go
   function grab(e: PointerEvent, id: string) {
     if (e.button !== 0) return
     e.stopPropagation()
+    if (compact && e.pointerType !== 'mouse') return touch(e, id)
     // (Ctrl held: what it's dragged over is picked, besides those already; clicked, as ever)
     if (e.ctrlKey || e.metaKey) return sweep(e, id)
     const box = list.current!
@@ -254,7 +315,7 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, so
       going = now.picked.has(id) ? now.ids.filter((x) => now.picked.has(x)) : [id]
       return { kind: 'items', ids: going }
     }, {
-      label: t('dragging'), count: () => going.length, scroller: box.closest<HTMLElement>('[data-scroller]'), click: () => pickByClick(e, id),
+      label: t('dragging'), count: () => going.length, scroller: box.closest<HTMLElement>('[data-scroller]'), click: () => onClick(e, () => pickByClick(e, id)),
       // (the rows themselves, the one pressed first: each by its box, whose class stays as it is (the row's changes as it's picked, and
       // would lose the mark that hides it where it was); and while they're carried, no row glides by motion's layout, only by the drag's)
       // (the opacity motion left on each as it came in taken off first: its copy is then corecat's, see-through, and fades in as it lands)
@@ -337,7 +398,7 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, so
       case 'files': return <span className="text-muted-foreground grid w-full place-items-center">{i.files.length > 0 ? <Paperclip className="size-3.5" aria-label={t('hasFiles')} /> : null}</span>
     }
   }
-  const rowClass = (on: boolean) => cn('mx-1.5 cursor-default rounded-md select-none py-1.5 pl-2.5 text-sm transition-[background-color,opacity] duration-200', compact ? 'flex flex-col gap-0.5 py-2.5 pr-2.5' : 'grid items-center pr-[62px]', on ? 'bg-selected' : 'hover:bg-accent/60')
+  const rowClass = (on: boolean) => cn('mx-1.5 cursor-default rounded-md select-none py-1.5 pl-2.5 text-sm transition-[background-color,opacity] duration-200', compact ? 'flex items-center py-2.5 pr-1' : 'grid items-center pr-[62px]', on ? 'bg-selected' : 'hover:bg-accent/60')
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -354,23 +415,25 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, so
           </ButtonMenu>
         </div>
       )}
-      <ActionMenu groups={menu(menuFor ?? picked)}>
+      <MenuOn on={!(compact && isCoarse())} groups={() => menu(menuFor ?? picked)}>
         <div
           data-list-area className="relative flex min-h-0 flex-1 flex-col"
           onContextMenuCapture={(e) => {
             const id = (e.target as Element).closest<HTMLElement>('[data-item]')?.dataset.item
-            // (on a phone, one held: its menu, for it, without it picked: that'd open its details under the menu)
+            // (a phone: no menu by holding (holding picks; each row has a button for its menu), nor the browser's own)
+            if (compact && isCoarse() && !(e.target as Element).closest('input, textarea, a')) return e.preventDefault()
+            // (a narrow window, right-clicked: its menu, for it, without it picked)
             if (compact) return setMenuFor(id && !picked.has(id) ? new Set([id]) : null)
             setMenuFor(null)
             if (id && !picked.has(id)) { last.current = anchor.current = id; onPick(new Set([id]), id) }
           }}
           // (pressed where there are none, below them too: dragged, a range; clicked, none picked)
-          onPointerDown={(e) => { if (e.button === 0 && !(e.target as Element).closest('[data-item], [data-folder], [data-found-online], button, input, [data-scroll-thumb]')) sweep(e) }}
+          onPointerDown={(e) => { if (compact && e.pointerType !== 'mouse') return; if (e.button === 0 && !(e.target as Element).closest('[data-item], [data-folder], [data-found-online], button, input, [data-scroll-thumb]')) sweep(e) }}
         >
           <AnimatePresence mode="wait" initial={false}>
             {items.length || folders.length || online ? (
               <motion.div key="list" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={transitions.fast} className="flex min-h-0 flex-1 flex-col">
-                <ScrollArea className="flex-1" label={t('references')}>
+                <ScrollArea ref={scroller} className="flex-1" label={t('references')}>
                   <AnimatePresence initial={false}>
                     {online && <Appear key="head"><SectionHead count={items.length}>{t('inLibrary')}</SectionHead></Appear>}
                     {online && !items.length && <Appear key="none"><p className="text-muted-foreground px-4 py-1 text-sm">{t('noMatch')}</p></Appear>}
@@ -379,33 +442,39 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, so
                     <AnimatePresence initial={shownOnce.current}>
                       {folders.map(({ collection: c, count }) => (
                         <motion.div key={`f ${c.id}`} layout="position" {...COME} exit={GONE} className="overflow-hidden" transition={transitions.base}>
-                          <ActionMenu groups={folderMenu(c)}>
+                          <MenuOn on={!(compact && isCoarse())} groups={() => folderMenu(c)}>
                             <div
-                              data-folder={c.id} data-drop={`collection ${c.id}`} role="button" tabIndex={-1} onClick={() => onFolder(c.id)} style={grid} data-easing={!resizing || undefined}
-                              className={cn('hover:bg-accent/60 data-[drop-into]:bg-primary/15 data-[drop-into]:ring-primary/50 mx-1.5 cursor-default items-center rounded-md py-1.5 pl-2.5 text-sm transition-[background-color,box-shadow] duration-200 data-[drop-into]:ring-2', compact ? 'flex gap-2 pr-2.5' : 'grid pr-[62px]')}
+                              data-folder={c.id} data-drop={`collection ${c.id}`} role="button" tabIndex={-1} aria-disabled={selecting || undefined} onClick={() => { if (!selecting) onFolder(c.id) }} style={grid} data-easing={!resizing || undefined}
+                              className={cn('hover:bg-accent/60 data-[drop-into]:bg-primary/15 data-[drop-into]:ring-primary/50 mx-1.5 cursor-default items-center rounded-md py-1.5 pl-2.5 text-sm transition-[background-color,box-shadow] duration-200 data-[drop-into]:ring-2', compact ? 'flex gap-2 pr-1 aria-disabled:opacity-50' : 'grid pr-[62px]')}
                             >
                               {/* (its icon in the number's column, at the numbers' right edge: the cell's room after it as theirs) */}
                               {!compact && cols.shown.includes('num') ? <span className="flex justify-end" style={cellStyle(COLS[0]!)}><Folder className="text-primary size-4" /></span> : <Folder className="text-primary size-4 shrink-0" />}
                               {/* (its name where the references' titles are: past the number's column and the check's, if shown) */}
                               <span className="flex min-w-0 items-center gap-2" style={compact ? undefined : { gridColumn: `${Math.max(1, cols.shown.indexOf('title') + 1)} / -1` }}>
                                 <FadeText className="flex-1 font-medium">{c.name}</FadeText>
-                                <span className="text-muted-foreground text-xs tabular-nums">{count}</span><ChevronRight className="text-muted-foreground size-3.5" />
+                                <span className="text-muted-foreground text-xs tabular-nums">{count}</span>{!compact && <ChevronRight className="text-muted-foreground size-3.5" />}
                               </span>
+                              {compact && <RowMenu label={c.name} items={folderMenu(c).flat()} hidden={selecting} />}
                             </div>
-                          </ActionMenu>
+                          </MenuOn>
                         </motion.div>
                       ))}
                       {items.map((i) => {
-                        const on = picked.has(i.id), source = i.csl['container-title'] ?? i.csl.publisher ?? ''
+                        const on = (covering ?? picked).has(i.id), source = i.csl['container-title'] ?? i.csl.publisher ?? ''
                         return (
                           <motion.div key={i.id} data-key={i.id} data-row={i.id} layout={moving ? false : 'position'} {...COME} exit={{ ...GONE, x: -24 }} className="overflow-hidden" transition={{ ...transitions.base, layout: transitions.base }}>
                             <div data-item={i.id} onPointerEnter={(e) => tip.enter(e, i)} onPointerMove={(e) => tip.move(e, i)} onPointerLeave={tip.leave} data-easing={!resizing || undefined} data-elsewhere={changedElsewhere(i.id) ? String(i.modified) : undefined} role="option" aria-selected={on} onPointerDown={(e) => grab(e, i.id)} style={grid} className={rowClass(on)}>
                               {compact ? (
                                 <>
-                                  <span className={cn('line-clamp-2 min-w-0 font-medium', !i.csl.title && 'text-muted-foreground italic')}><SharedMark i={i} inline />{i.csl.title || t('untitled')}</span>
-                                  <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
-                                    <span className="truncate">{[authorsOf(i.csl), yearOf(i.csl), source].filter(Boolean).join(' · ') || '-'}</span>{i.files.length > 0 && <Paperclip className="size-3 shrink-0" />}
+                                  {/* (its box comes in from nothing as picking starts; the row's own taps see to it) */}
+                                  <Checkbox data-pick-box checked={on} tabIndex={-1} aria-hidden style={{ width: selecting ? 16 : 0, marginRight: selecting ? 10 : 0, opacity: selecting ? 1 : 0, borderWidth: selecting ? undefined : 0 }} className="bg-card pointer-events-none shrink-0 overflow-hidden transition-[width,margin,opacity,background-color] duration-200" />
+                                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                                    <span className={cn('line-clamp-2 min-w-0 font-medium', !i.csl.title && 'text-muted-foreground italic')}><SharedMark i={i} inline />{i.csl.title || t('untitled')}</span>
+                                    <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
+                                      <span className="truncate">{[authorsOf(i.csl), yearOf(i.csl), source].filter(Boolean).join(' · ') || '-'}</span>{i.files.length > 0 && <Paperclip className="size-3 shrink-0" />}
+                                    </span>
                                   </span>
+                                  <RowMenu label={i.csl.title || t('untitled')} items={menu(new Set([i.id])).flat()} hidden={selecting} />
                                 </>
                               ) : shown.map((c) => <span key={c.id} data-cell={c.id} style={cellStyle(c)} className="flex min-w-0 overflow-hidden">{cell(c, i)}</span>)}
                             </div>
@@ -413,7 +482,7 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, so
                         )
                       })}
                     </AnimatePresence>
-                    {band && <div aria-hidden data-band className="bg-primary/10 border-primary/40 pointer-events-none absolute inset-x-1 rounded-md border" style={band} />}
+                    <div ref={box$} aria-hidden data-box className="corecat-marquee" style={{ position: 'absolute', display: 'none' }} />
                   </div>
                   <AnimatePresence initial={false}>{online && <Appear key="online" className="border-t px-1.5"><div className="pb-16">{online}</div></Appear>}</AnimatePresence>
                 </ScrollArea>
@@ -421,8 +490,24 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, so
             ) : empty}
           </AnimatePresence>
         </div>
-      </ActionMenu>
+      </MenuOn>
     </div>
+  )
+}
+
+/** A right click's menu, where there's one */
+function MenuOn({ on, groups, children }: { on: boolean; groups: () => MenuItem[][]; children: ReactNode }) {
+  return on ? <ActionMenu groups={groups}>{children}</ActionMenu> : <>{children}</>
+}
+
+/** A row's menu on a phone, a press away: what a right click gives elsewhere (gone while picking: the bar has it then) */
+function RowMenu({ label, items, hidden }: { label: string; items: MenuItem[]; hidden: boolean }) {
+  return (
+    <span onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} inert={hidden} className={cn('-my-1 ml-1 shrink-0 transition-opacity duration-200', hidden && 'opacity-0')}>
+      <ButtonMenu label={label} items={items}>
+        <button type="button" data-row-menu aria-label={t('more')} className="text-muted-foreground active:bg-accent grid size-9 place-items-center rounded-md"><MoreVertical className="size-4" /></button>
+      </ButtonMenu>
+    </span>
   )
 }
 

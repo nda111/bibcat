@@ -9,7 +9,7 @@ import { t } from './i18n'
 import { addItems, clean, isReady, keepFile, libraryStore, type Csl, type Item } from './library'
 import { referenceOfPdf, tidy } from './lookup'
 import { offer, offersIn } from './Offered'
-import { sendFile } from './sync'
+import { sendFiles } from './sync'
 
 type Given = { what?: string; csl?: Record<string, unknown>; files?: { name: string; type: string; data: string }[] }
 type Asked = { source: 'bibcat-ext'; id: string } & ({ type: 'add'; items: Given[]; collection?: string } | { type: 'collections' } | { type: 'ping' })
@@ -36,9 +36,10 @@ async function add(given: Given[], collection: string | undefined, onAdded: (ite
     try {
       const files = await Promise.all((g.files ?? []).map(fileOf)), csl = await referenceOf(g, files)
       if (!csl) { missed.push(g.what ?? '?'); continue }
-      const kept = await Promise.all(files.map(async (f) => { const a = await keepFile(f); void sendFile(a.hash, f); return a }))
+      const kept = await Promise.all(files.map(keepFile))
       const into = collection && libraryStore.get().collections.has(collection) ? [collection] : []
       added.push(...addItems([csl], { files: kept, collections: into }))
+      if (kept.length) void sendFiles()
     } catch (e) {
       console.error(e)
       missed.push(g.what ?? g.files?.[0]?.name ?? '?')

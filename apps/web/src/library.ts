@@ -26,7 +26,9 @@ export type Csl = {
 }
 export type Name = { family?: string; given?: string; literal?: string }
 /** A file with it, known by what's in it (SHA-256: the same file attached twice is one) */
-export type Attachment = { hash: string; name: string; size: number }
+/** A file attached: one of the person's own on the server (`node`: in their files, as dbcat shows them), which the reference points at; its
+ *  name, size and SHA-256 as they were last seen there. No node: not on a server (yet). The SHA-256 is what this browser's copy is kept by */
+export type Attachment = { hash: string; name: string; size: number; node?: string }
 export type Item = {
   id: string
   csl: Csl
@@ -248,6 +250,15 @@ export function changeItems(ids: Iterable<string>, change: (item: Item) => Parti
   }
   apply(changes)
 }
+/** The attachments as their files are now (renamed, a new version, gone for good: null): not a step to undo, nor a change to the reference */
+export function followFiles(now_: (f: Attachment, i: Item) => Attachment | null) {
+  const changes: Change[] = []
+  for (const item of now.items.values()) {
+    const files = item.files.map((f) => now_(f, item))
+    if (files.some((f, k) => f !== item.files[k])) changes.push({ kind: 'item', id: item.id, value: { ...item, files: files.filter((f): f is Attachment => !!f) } })
+  }
+  if (changes.length) apply(changes, 'final')
+}
 /** What the check found of one kept with it, or taken off: not a step to undo (it's what was looked up, not a change made to it) */
 export function setChecked(id: string, checked: CheckedHere | undefined) {
   const item = now.items.get(id)
@@ -339,10 +350,10 @@ export async function keepFile(file: File): Promise<Attachment> {
   return { hash, name: file.name, size: file.size }
 }
 /** The file, kept here; or, if it isn't, from the server (and kept then) */
-export async function fileOf(a: Attachment, fetchIt?: (hash: string) => Promise<Blob | null>): Promise<Blob | null> {
+export async function fileOf(a: Attachment, fetchIt?: (a: Attachment) => Promise<Blob | null>): Promise<Blob | null> {
   const there = await read<Blob>('files', a.hash).catch(() => undefined)
   if (there) return there
-  const got = await fetchIt?.(a.hash)
+  const got = await fetchIt?.(a)
   if (got) await write('files', (tx) => tx.objectStore('files').put(got, a.hash)).catch(console.error)
   return got ?? null
 }

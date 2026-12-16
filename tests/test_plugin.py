@@ -18,7 +18,7 @@ data = tempfile.mkdtemp()
 c = TestClient(create_app(C.load(data)), follow_redirects=False, client=('127.0.0.1', 50000))  # (the apps installed: by entry point)
 said = c.get('/api/core/hello').json(); assert said['apps'].get('bibcat') == ['add'], said
 assert plugin.app.name == 'bibcat' and list(plugin.app.caps) == ['add']
-assert len(plugin.app.steps) == 2  # (the messages table made, then dropped: corecat's mail has them)
+assert len(plugin.app.steps) == 3  # (the messages table made, then dropped: corecat's mail has them; bibcat_moved (2.1))
 assert plugin.app.version in (version, version.replace('-', '.')), (plugin.app.version, version)  # (2.0.0-dev as Python writes it: 2.0.0.dev0)
 c.post('/api/core/setup', json={'username': 'boss', 'password': PASSWORD})
 apps = {a['name']: a for a in c.get('/api/core/admin/info').json()['apps']}; assert apps.get('bibcat', {}).get('on'), apps
@@ -30,14 +30,24 @@ pdf = b'%PDF-1.7 a paper'; h = hashlib.sha256(pdf).hexdigest()
 assert c.put(f'/api/bibcat/files/{h}', content=pdf).json() == {'hash': h, 'bytes': len(pdf)}
 assert c.get(f'/api/bibcat/files/{h}').content == pdf
 assert c.put(f'/api/bibcat/files/{h}', content=pdf).json() == {'hash': h, 'bytes': len(pdf)}
-assert c.get('/api/bibcat/files').json() == {'files': [{'hash': h, 'bytes': len(pdf)}]}
+# (kept in the storage too (2.1), in the person's files: as no reference names it yet, by its hash, in AppData/bibcat/Not linked)
+listed = c.get('/api/bibcat/files').json()['files']; assert [{k: v for k, v in f.items() if k != 'node'} for f in listed] == [{'hash': h, 'bytes': len(pdf)}], listed
+node = c.get(f"/api/bibcat/store/{listed[0]['node']}").json(); assert node['name'] == f'{h[:12]}.pdf' and [x['name'] for x in node['path']][-3:] == ['AppData', 'bibcat', 'Not linked'], node
 assert c.put('/api/bibcat/files/' + 'a' * 64, content=pdf).status_code == 400  # (not the file it's named for)
 assert c.put('/api/bibcat/files/not-a-hash', content=pdf).status_code == 400
 assert (pathlib.Path(data) / 'bibcat' / 'files' / '1' / h).is_file()
 c.post('/api/core/admin/users', json={'username': 'cat', 'password': PASSWORD})
 other = TestClient(c.app, follow_redirects=False, client=('127.0.0.1', 50001)); other.post('/api/core/login', json={'username': 'cat', 'password': PASSWORD})
 assert other.get(f'/api/bibcat/files/{h}').status_code == 404 and other.get('/api/bibcat/files').json() == {'files': []}
-assert c.delete(f'/api/bibcat/files/{h}').json() == {'ok': True} and c.get(f'/api/bibcat/files/{h}').status_code == 404 and c.get('/api/bibcat/files').json() == {'files': []}
+# (deleted the 2.0 way: that copy only; the file in the storage stays, not even in the trash: it may be the person's own)
+assert c.delete(f'/api/bibcat/files/{h}').json() == {'ok': True} and not (pathlib.Path(data) / 'bibcat' / 'files' / '1' / h).exists()
+assert c.get(f'/api/bibcat/files/{h}').content == pdf
+assert c.get('/api/bibcat/store/trash').json()['nodes'] == [] and c.get(f"/api/bibcat/store/{listed[0]['node']}").status_code == 200
+# one only in the storage (uploaded by a 2.1 page): read by the old route too, as 2.0 pages and the extension ask
+up = b'%PDF-1.7 uploaded by 2.1'; uh = hashlib.sha256(up).hexdigest()
+store = c.app.state.core.store; un = store.ingest(1, 'bibcat', up, 'From 2.1.pdf', type='application/pdf')
+assert c.get(f'/api/bibcat/files/{uh}').content == up and {'hash': uh, 'bytes': len(up), 'node': un['id']} in c.get('/api/bibcat/files').json()['files']
+assert other.get(f'/api/bibcat/files/{uh}').status_code == 404
 # a PDF in a shared collection: the others in it may have it (the share's data names it), no one else may, hash or not
 shared = b'%PDF-1.7 shared paper'; sh = hashlib.sha256(shared).hexdigest()
 assert c.put(f'/api/bibcat/files/{sh}', content=shared).status_code == 200
@@ -49,6 +59,10 @@ c.post(f'/api/bibcat/shares/{sid}/invites', json={'username': 'cat', 'role': 'vi
 invite = [m for m in other.get('/api/bibcat/mail').json()['mail'] if m['kind'] == 'invite'][0]
 other.post(f"/api/bibcat/mail/{invite['id']}/answer", json={'accept': True}).raise_for_status()
 assert other.get(f'/api/bibcat/files/{sh}').content == shared
+# (and one boss has only in the storage, named in the share: cat has it too)
+body2 = {**body, 'items': [*body['items'], {'id': 'r2', 'csl': {'title': 'Only stored'}, 'collections': ['k1'], 'files': [{'hash': uh, 'name': 'u.pdf', 'size': len(up)}]}]}
+c.post(f'/api/bibcat/sync/shares/{sid}/ops', json={'ops': [{'id': 'op-r2', 'body': {'kind': 'item', 'id': 'r2', 'value': body2['items'][1]}}]}).raise_for_status()
+assert other.get(f'/api/bibcat/files/{uh}').content == up
 c.post('/api/core/admin/users', json={'username': 'dog', 'password': 'correct horse'})
 stranger = TestClient(c.app, follow_redirects=False, client=('127.0.0.1', 50003)); stranger.post('/api/core/login', json={'username': 'dog', 'password': 'correct horse'})
 assert stranger.get(f'/api/bibcat/files/{sh}').status_code == 404
@@ -90,5 +104,109 @@ assert rep['accounts'] == 1 and rep['moved'].get('bibcat: files') == 1, rep
 moved = TestClient(create_app(C.load(str(new))), follow_redirects=False, client=('127.0.0.1', 50002))
 moved.post('/api/core/login', json={'username': 'erin', 'password': PASSWORD}).raise_for_status()
 s = moved.get('/api/bibcat/sync/state').json(); assert s['snapshot']['body']['collections'][0]['name'] == 'Thesis' and len(s['ops']) == 2, s
-assert moved.get('/api/bibcat/files').json()['files'] == [{'hash': h, 'bytes': len(pdf)}] and moved.get(f'/api/bibcat/files/{h}').content == pdf
+assert moved.get(f'/api/bibcat/files/{h}').content == pdf
+
+# 2.0's PDFs copied into the storage as the server starts (2.1): named by their references' titles, in PDFs (one no reference has: by its
+# hash, in Not linked); each once (started again: nothing twice); a stop midway goes on next time; the old files stay where they were
+def until(f, ok, seconds=20):
+    end = time.time() + seconds
+    while time.time() < end:
+        v = f()
+        if ok(v): return v
+        time.sleep(0.1)
+    raise AssertionError(f'never: {v!r}')
+mdb = sqlite3.connect(new / 'corecat.db')
+rows = lambda: mdb.execute('select sha256, node from bibcat_moved').fetchall()
+until(rows, lambda r: len(r) == 1)
+erin = moved.get('/api/bibcat/files').json()['files']; assert erin == [{'hash': h, 'bytes': len(pdf), 'node': rows()[0][1]}], erin
+one = moved.get(f'/api/bibcat/store/{rows()[0][1]}').json(); assert one['name'] == 'One.pdf' and [x['name'] for x in one['path']][-3:] == ['AppData', 'bibcat', 'PDFs'], one
+until(lambda: moved.get('/api/bibcat/store/uses').json()['uses'], lambda u: [(x['node'], x['ref'], x['label'], x['state']) for x in u] == [(rows()[0][1], 'r1', 'One', 'ok')])  # (and where it's used, told)
+assert (new / 'bibcat' / 'files' / str(rows and mdb.execute("select id from users where username = 'erin'").fetchone()[0]) / h).is_file()
+uid = mdb.execute("select id from users where username = 'erin'").fetchone()[0]
+more = [b'%PDF-1.7 left by 2.0, ' + bytes([65 + k]) for k in range(3)]
+# (one of them the person has in their files already: that one it is, under the person's name for it, no second)
+for b in more: (new / 'bibcat' / 'files' / str(uid) / hashlib.sha256(b).hexdigest()).write_bytes(b)
+from corecat.storage.store import Who
+def put(app_, content, name):  # (a file of the person's, put at My files' top as the files app does)
+    st, who = app_.state.core.store, Who(app_.state.core.db.one('select * from users where id = ?', uid), 'dbcat', drive=True)
+    hh = hashlib.sha256(content).hexdigest(); u = st.begin(who, name=name, size=len(content), type='application/pdf', sha256=hh, blocks=[[hh, len(content)]])
+    if u['missing']: st.put_block(who, u['upload'], hh, content)
+    return st.finish(who, u['upload'])
+elsewhere = put(moved.app, more[0], 'my own copy.pdf')
+from corecat.storage.store import Store
+real, calls = Store.ingest, []
+def stops(self, *a, **kw):  # (the server stopped after the first: the second never copied)
+    calls.append(1)
+    if len(calls) > 1: raise RuntimeError('stopped')
+    return real(self, *a, **kw)
+Store.ingest = stops
+TestClient(create_app(C.load(str(new))), follow_redirects=False, client=('127.0.0.1', 50004))
+until(rows, lambda r: len(r) == 2); time.sleep(0.5); assert len(rows()) == 2  # (one, then the rest failed: tried again next time)
+Store.ingest = real
+again = TestClient(create_app(C.load(str(new))), follow_redirects=False, client=('127.0.0.1', 50005))
+until(rows, lambda r: len(r) == 4)
+TestClient(create_app(C.load(str(new))), follow_redirects=False, client=('127.0.0.1', 50006)); time.sleep(1.5)
+assert len(rows()) == 4 and mdb.execute("select count(*) from store_nodes where kind = 'file' and account = ?", (uid,)).fetchone()[0] == 4  # (nothing twice)
+again.post('/api/core/login', json={'username': 'erin', 'password': PASSWORD}).raise_for_status()
+named = {n: mdb.execute('select name from store_nodes where id = ?', (n,)).fetchone()[0] for _, n in rows()}
+assert sorted(named.values()) == sorted(['One.pdf', 'my own copy.pdf', *(f'{hashlib.sha256(b).hexdigest()[:12]}.pdf' for b in more[1:])]), named
+assert all((new / 'bibcat' / 'files' / str(uid) / hashlib.sha256(b).hexdigest()).is_file() for b in more)
+assert elsewhere['id'] in named
+# (and bibcat reads only its own: the person's own file of other bytes, known by its hash, isn't served)
+own = b'%PDF-1.7 only in their own files'; oh = hashlib.sha256(own).hexdigest()
+mine = put(again.app, own, 'mine.pdf')
+assert again.get(f'/api/bibcat/files/{oh}').status_code == 404 and oh not in [f['hash'] for f in again.get('/api/bibcat/files').json()['files']]
+
+# where each file is used, told from the library as the server has it (settle): one attached by its node, picked in dbcat
+push = lambda who, *ch: who.post('/api/bibcat/sync/ops', json={'device': 't', 'ops': [{'id': f'op{time.time_ns()}{k}', 'body': b} for k, b in enumerate(ch)]}).raise_for_status()
+item = lambda id, title, files, **k: {'kind': 'item', 'id': id, 'value': {'id': id, 'csl': {'title': title}, 'collections': [], 'files': files, **k}}
+settle = lambda who=again: who.post('/api/bibcat/files/settle').json()
+uses = lambda who=again: {(u['node'], u['ref']): (u['label'], u['state']) for u in who.get('/api/bibcat/store/uses').json()['uses']}
+at = lambda hash, node, name='x.pdf': {'hash': hash, 'name': name, 'size': 1, 'node': node}
+first = {n: s_ for s_, n in rows()}; one_id = next(n for n, name in named.items() if name == 'One.pdf')
+push(again, item('m1', 'Mine', [at(oh, mine['id'])]))
+got = settle(); assert got['files'][mine['id']] == {'node': mine['id'], 'state': 'ok', 'hash': oh, 'size': len(own), 'name': 'mine.pdf'}, got
+assert got['nodes'] == {h: one_id}, got  # (attached in 2.0, with no node: which it is)
+assert uses() == {(one_id, 'r1'): ('One', 'ok'), (mine['id'], 'm1'): ('Mine', 'ok')}, uses()
+push(again, item('m1', 'Mine, renamed', [at(oh, mine['id'])])); settle(); assert uses()[(mine['id'], 'm1')] == ('Mine, renamed', 'ok')
+# a new version of it, saved by another app: the same node, its hash told, for the library to follow
+st = again.app.state.core.store; drive = Who(again.app.state.core.db.one('select * from users where id = ?', uid), 'dbcat', drive=True)
+st.pick(Who(drive.user, 'pdfcat', picks=True), mine['id'], 'write'); v2 = own + b' v2'; st.ingest(uid, 'pdfcat', v2, 'mine.pdf', type='application/pdf', replace=mine['id'])
+assert settle()['files'][mine['id']]['hash'] == hashlib.sha256(v2).hexdigest()
+# in the trash: said, and brought back by bibcat; deleted for good: said till the library has let go of it
+st.trash(drive, mine['id']); assert settle()['files'][mine['id']]['state'] == 'trash' and uses()[(mine['id'], 'm1')][1] == 'trash'
+assert again.post(f"/api/bibcat/store/{mine['id']}/restore").status_code == 200 and settle()['files'][mine['id']]['state'] == 'ok'
+st.trash(drive, mine['id']); st.purge(uid, mine['id']); assert settle()['files'][mine['id']] == {'node': mine['id'], 'state': 'gone'} and uses()[(mine['id'], 'm1')][1] == 'gone'
+push(again, item('m1', 'Mine, renamed', [])); settle(); assert uses() == {(one_id, 'r1'): ('One', 'ok')}, uses()
+# taken off: no longer used, the file where it was
+push(again, item('r1', 'One', [])); settle(); assert uses() == {} and not mdb.execute('select trashed from store_nodes where id = ?', (one_id,)).fetchone()[0]
+
+# a shared collection's PDF its owner trashed: not read on by the others (nor from its 2.0 copy), and they're told why
+assert other.get(f'/api/bibcat/files/{sh}/state').json() == {'state': 'ok'} and stranger.get(f'/api/bibcat/files/{sh}/state').json() == {'state': 'none'}
+cst = c.app.state.core.store; boss = Who(c.app.state.core.db.one('select * from users where id = 1'), 'dbcat', drive=True)
+snode = next(f['node'] for f in c.get('/api/bibcat/files').json()['files'] if f['hash'] == sh); cst.trash(boss, snode)
+assert other.get(f'/api/bibcat/files/{sh}/state').json() == {'state': 'trash'} and other.get(f'/api/bibcat/files/{sh}').status_code == 404
+assert c.get(f'/api/bibcat/files/{sh}').content == shared
+cst.restore(boss, snode); assert other.get(f'/api/bibcat/files/{sh}').content == shared
+# a file of boss's only named in the shared collection's data (anyone in it writes that) isn't given to bibcat for it
+secret = b'%PDF-1.7 not for anyone'; hh = hashlib.sha256(secret).hexdigest(); uid = 1; sec = put(c.app, secret, 'secret.pdf')
+c.post(f'/api/bibcat/sync/shares/{sid}/ops', json={'ops': [{'id': 'op-x', 'body': {'kind': 'item', 'id': 'x1', 'value': {'id': 'x1', 'csl': {'title': 'X'}, 'collections': ['k1'], 'files': [at(hh, sec['id'])]}}}]}).raise_for_status()
+assert sec['id'] not in settle(c)['files'] and other.get(f'/api/bibcat/files/{hh}').status_code == 404
+
+# from 2.1's dev builds (its files in a space of bibcat's own): into My files as the server starts, the ids the library has still good
+dev = pathlib.Path(tempfile.mkdtemp()); plugin.app.picks = False
+d = TestClient(create_app(C.load(str(dev))), follow_redirects=False, client=('127.0.0.1', 50008)); d.post('/api/core/setup', json={'username': 'boss', 'password': PASSWORD})
+uid = 1; a1, a2 = b'%PDF-1.7 dev one', b'%PDF-1.7 dev two'; ha, hb = (hashlib.sha256(x).hexdigest() for x in (a1, a2))
+for b in (a1, a2): assert d.put(f'/api/bibcat/files/{hashlib.sha256(b).hexdigest()}', content=b).status_code == 200
+ids = {s_: n for s_, n in sqlite3.connect(dev / 'corecat.db').execute('select sha256, node from bibcat_moved')}
+twin = put(d.app, a1, 'the same, mine.pdf')
+push(d, item('p1', 'Dev one', [at(ha, ids[ha])]), item('p2', 'Dev two', [at(hb, ids[hb])]))
+plugin.app.picks = True
+d = TestClient(create_app(C.load(str(dev))), follow_redirects=False, client=('127.0.0.1', 50009)); d.post('/api/core/login', json={'username': 'boss', 'password': PASSWORD}).raise_for_status()
+until(lambda: uses(d), lambda u: len(u) == 2)
+assert uses(d) == {(twin['id'], 'p1'): ('Dev one', 'ok'), (ids[hb], 'p2'): ('Dev two', 'ok')}, (uses(d), ids, twin['id'])
+name, where = plugin.named(plugin.titled(c.app.state.core, 1), sh); assert (name, where) == ('Shared.pdf', ('PDFs',)), (name, where)  # (one only in a shared collection: by its title there)
+got = settle(d); assert got['files'][ids[ha]]['node'] == twin['id'] and got['files'][ids[hb]]['node'] == ids[hb], got
+con = sqlite3.connect(dev / 'corecat.db'); assert dict(con.execute('select sha256, node from bibcat_moved')) == {ha: twin['id'], hb: ids[hb]}
+assert con.execute("select count(*) from store_nodes where space = 'apps/bibcat' and kind = 'file'").fetchone()[0] == 0 and con.execute("select count(*) from store_nodes where kind = 'file'").fetchone()[0] == 2
 print('all passed')

@@ -63,7 +63,7 @@ with app() as a:
     # cited: APA, then IEEE; copied
     items.filter(has_text='2nd draft').click(); page.keyboard.press('Control+c'); expect(page.get_by_text('APA 형식으로 복사했습니다')).to_be_visible(); assert 'Goodfellow, I.' in page.evaluate('navigator.clipboard.readText()'); page.keyboard.press('c'); expect(dialog.locator('[data-bibliography]')).to_contain_text('Goodfellow, I., Bengio, Y., & Courville, A. (2016)')
     dialog.get_by_role('radio', name='IEEE').click(); expect(dialog.locator('[data-bibliography]')).to_contain_text('I. Goodfellow, Y. Bengio, and A. Courville'); expect(dialog.locator('[data-in-text]')).to_have_text('[1]')
-    dialog.get_by_role('button', name='참고문헌 목록 복사').click(); expect(page.get_by_text('복사했습니다')).to_be_visible(); assert 'Goodfellow' in page.evaluate('navigator.clipboard.readText()'); a.shot('cite'); page.keyboard.press('Escape')
+    dialog.get_by_role('button', name='참고문헌 목록 복사').click(); expect(page.get_by_text('복사했습니다', exact=True)).to_be_visible(); assert 'Goodfellow' in page.evaluate('navigator.clipboard.readText()'); a.shot('cite'); page.keyboard.press('Escape')
 
     # all of them, as BibTeX
     page.keyboard.press('Control+a'); page.locator('[data-item]').first.click(button='right'); page.get_by_role('menuitem', name='내보내기…').click()

@@ -9,6 +9,7 @@ import { askAgain, firstDone, kept, sendFiles, sizeOf, useAside, useUnsent, type
 import { Button } from '@corecat/ui/components/button'
 import { FileUp } from 'lucide-react'
 import { cn } from 'cn'
+import { SIDE_LABEL, SIDE_ROW } from '@corecat/ui/components/app-sidebar'
 import { currentLang, t, useLang } from './i18n'
 import { Logo } from './icons'
 
@@ -36,7 +37,7 @@ export function AccountDialog({ open, onClose }: { open: boolean; onClose: () =>
 /** The sidebar's account button (corecat's: as big as the sidebar's other icons, --side-icon) */
 export function AccountButton({ onOpen }: { onOpen: () => void }) {
   const conn = useConn()
-  return <CorecatButton conn={conn} lang={currentLang()} photo={photo} onOpen={onOpen} className="text-muted-foreground w-full justify-start gap-2.5 px-3!" labelClassName="min-w-0 flex-1 truncate text-left" />
+  return <CorecatButton conn={conn} lang={currentLang()} photo={photo} onOpen={onOpen} className={SIDE_ROW} labelClassName={SIDE_LABEL} />
 }
 
 /** The PDFs kept here that the server hasn't yet (it's tried again by itself): how many, said, and sent again at once if asked */

@@ -1,7 +1,7 @@
 // The library kept the same in each of the account's browsers, through the server (the hub: hub.ts), by @corecat/client's sync engine
 // (createSync, which began as bibcat 0.1's own): each change made here (library.ts's `changes`: a whole reference or collection put, or
 // one taken away) is sent, and the others' are applied here in the server's order. Each bibcat page open here keeps its own engine.
-// The PDFs attached go to the server too (/api/bibcat/files/<sha256>: the plugin's), and come from it when a browser hasn't one.
+// The PDFs attached are files of the person's on the server, which the references point at (see `files`, below).
 //
 // The first time this browser is connected to an account, its library and the account's are put together as the user chooses (corecat's
 // first-connect question: FirstConnect.tsx): the account has none, it starts with this browser's; this browser has none, it takes the
@@ -16,10 +16,12 @@ import { useSyncExternalStore } from 'react'
 import { createSync, LATER, type Kept } from '@corecat/client/sync'
 import { askFirst, type FirstChoice } from '@corecat/ui/first-connect'
 import { createAside, type Aside as AsideOf } from '@corecat/client/aside'
-import { apply, clearHere, libraryStore, newId, onChanges, read, setGuard, write, type Change, type Collection, type Item } from './library'
-import { flat, guard, loadRoots, personal, route, streams } from './shares'
+import { apply, clearHere, libraryStore, newId, onChanges, fileOf, followFiles, read, setGuard, write, type Attachment, type Change, type Collection, type Item } from './library'
+import { createFiles, type Node } from '@corecat/client/files'
+import { toast } from 'sonner'
+import { flat, guard, loadRoots, personal, roleOf, route, streams } from './shares'
 import * as conn from './hub'
-import { currentLang } from './i18n'
+import { currentLang, t } from './i18n'
 
 export type { Copy } from './shares'
 import type { Copy } from './shares'
@@ -45,7 +47,7 @@ const engine = createSync<Copy, Change>({
   app: 'bibcat',
   local: {
     ...(flat.accountLocal as unknown as Omit<import('@corecat/client/sync').Local<Copy, Change>, 'clear'>),
-    clear: async () => { await clearHere(); for (const a of await kept.list()) if (a.kind === 'account') await kept.drop(a.id) },
+    clear: async (account?: string) => { await putAside(account ?? engine.kept.account); await clearHere(); drive = new Map(); for (const a of await kept.list()) if (a.kind === 'account') await kept.drop(a.id) },
   },
   keep: {
     load: () => read<Kept<Change>>('meta', KEPT),
@@ -58,7 +60,22 @@ engine.on((s) => conn.setSyncStatus(s))
 // Changes made here: to the account's engine (sent once it runs), or a share's (shares.ts). Never connected, none are kept: the first
 // connect takes the whole library.
 setGuard(guard)
+onChanges((changes, _before, from) => {
+  // (an attachment back by an undo, in a shared collection: used again, said by this account itself, as the collection's data can't)
+  if (from === 'history' && connected()) for (const c of changes) if (c.kind === 'item' && c.value?.share) for (const f of c.value.files) if (f.node) void files.use(f.node, c.id, String(c.value.csl.title ?? '')).catch(() => {})
+})
 onChanges((changes, before, from) => route(changes, before, from, (mine) => { if (engine.kept.account || engine.status !== 'off') engine.change(...mine) }))
+
+/** The shares, once the account's own data is in step (corecat's createShareStreams), and no sooner: another account's still being here,
+ *  its clearing would take theirs too. So not when the server didn't answer: the engine tries again, and says as it's in step. */
+let sharesOf = ''
+function followShares() {
+  const account = engine.kept.account
+  if (!account || (streams.running && sharesOf === account)) return
+  sharesOf = account
+  void streams.start().catch((e) => { sharesOf = ''; console.warn('shares: not started:', e) })
+}
+engine.on((s) => { if (s === 'synced') followShares() })
 
 let started = false
 /** Followed from now on: the engine runs while the hub has a server and an account; signed out, it clears what was the account's */
@@ -70,8 +87,7 @@ export async function startSync() {
   await conn.startHub()
   const follow = () => {
     const s = conn.state().hub
-    // (the shares once the account's own data is in step: corecat's createShareStreams)
-    if (s.server && s.user && engine.status === 'off') void engine.start().then(() => { if (engine.status !== 'off') { void sendFiles(); void streams.start() } })
+    if (s.server && s.user && engine.status === 'off') void engine.start().then(() => { if (engine.status === 'sending' || engine.status === 'synced') { void sendFiles(); followShares() } })
     else if (s.hub && !s.server && engine.kept.account) void engine.start() // (signed out: corecat's start forgets the account's data)
   }
   conn.onConn(follow)
@@ -164,19 +180,100 @@ export async function useAside(id: string) {
 export const sizeOf = (c: Copy) => ({ items: c.items.filter((i) => !i.trashed).length, collections: c.collections.length })
 
 // ---------- files ----------
-// The PDFs attached: kept here (IndexedDB, by their SHA-256) and on the server, for the account's other browsers (and the others in a
-// shared collection: the plugin lets them have one there). What the server hasn't yet is sent whenever it can be: once the library is in
-// step (each time: as the page opens, back from offline, a server reached again), as one's attached, and a while on, again and again,
-// until it's there (a little longer each time it fails). How many are still to go, and whether it's failing, is told (useUnsent).
+// What's attached is the person's own file, in their files on the server (corecat's one drive: dbcat shows them), and a reference only
+// points at it, by its node. So it's followed: renamed there, or a new version of it (saved in pdfcat, say), and the reference has that;
+// in the trash, that's said (useDrive), with Restore; gone for good, it's taken off. The server tells how each is, and tells the storage
+// where each is used, from the library as it has it (the plugin's settle), each time the library's in step, and as a file changes there.
+//
+// Each is kept in this browser too (IndexedDB, by its SHA-256), to open with no server. What's attached with none, or comes with many
+// (PDFs dropped, the extension's), is sent whenever it can be, to AppData/bibcat/PDFs: again and again (a little longer each time it
+// fails) until it's there. How many are still to go, and whether it's failing, is told (useUnsent).
 const FILES = '/api/bibcat/files'
-const connected = () => !!conn.hub.state.server && !!conn.hub.state.user && engine.status !== 'off'
-/** A file from the server, if it has it */
-export async function fetchFile(hash: string) {
+export const files = createFiles('bibcat')
+export const DEFAULT_FOLDER = ['AppData', 'bibcat', 'PDFs']
+export const connected = () => !!conn.hub.state.server && !!conn.hub.state.user && engine.status !== 'off'
+
+export type DriveState = { state: 'ok' | 'trash' }
+let drive: ReadonlyMap<string, DriveState> = new Map(), driveSeen = 0
+const driveTold = new Set<() => void>()
+/** The account's own files attached here, by node, and whether each is in the trash (one that isn't in it: another member's, or not known) */
+export const useDrive = () => useSyncExternalStore((f) => { driveTold.add(f); return () => void driveTold.delete(f) }, () => drive)
+/** Counts the times the server said how they are */
+export const useDriveSeen = () => useSyncExternalStore((f) => { driveTold.add(f); return () => void driveTold.delete(f) }, () => driveSeen)
+
+type Settled = { files: Record<string, { node: string; state: 'ok' | 'trash' | 'gone'; hash?: string | null; size?: number; name?: string | null }>; nodes: Record<string, string> }
+const editable = (i: Item) => !i.share || roleOf(i.share) !== 'viewer'
+/** How each attached file is now, asked of the server, and followed */
+async function settle() {
+  const now = await conn.api<Settled>('POST', `${FILES}/settle`)
+  let gone = 0
+  followFiles((f, i) => {
+    if (!editable(i)) return f
+    const node = f.node ?? now.nodes[f.hash], as = node ? now.files[node] : undefined
+    if (!as) return f
+    if (as.state === 'gone') { gone++; return null }
+    const next = { hash: as.hash ?? f.hash, name: as.name ?? f.name, size: as.size ?? f.size, node: as.node }
+    return next.hash === f.hash && next.name === f.name && next.size === f.size && next.node === f.node ? f : next
+  })
+  drive = new Map(Object.values(now.files).flatMap((x) => x.state === 'gone' ? [] : [[x.node, { state: x.state }] as const]))
+  driveSeen++
+  driveTold.forEach((f) => f())
+  if (gone) toast(t('filesGone', { n: String(gone) }))
+}
+
+/** A file from the server, if it has it: by its node, or by its hash (the plugin's: 2.0's, and those of a shared collection's others) */
+async function fetchFile(a: Attachment) {
   if (!connected()) return null
+  if (a.node) { try { return await files.read(a.node) } catch { /* another member's, say: by its hash, then */ } }
   try {
-    const r = await conn.hub.download(`${FILES}/${hash}`)
+    const r = await conn.hub.download(`${FILES}/${a.hash}`)
     return r.status < 300 && r.body instanceof Blob ? r.body : null
   } catch { return null }
+}
+/** An attached file, as it is now (a newer version on the server: that one), from here or from there */
+export async function fileFor(a: Attachment) {
+  if (a.node && connected()) {
+    const now = await files.get(a.node).catch(() => null)
+    if (now?.sha256 && now.sha256 !== a.hash) { a = { ...a, hash: now.sha256, size: now.size ?? a.size }; void sendFiles() }
+  }
+  return fileOf(a, fetchFile)
+}
+/** Whether another member's file can be read here: 'trash', its owner put it in the trash */
+export const stateOf = async (hash: string) => connected() ? (await conn.api<{ state: 'ok' | 'trash' | 'none' }>('GET', `${FILES}/${hash}/state`)).state : 'none'
+
+/** What a person reads in dbcat: the reference's title, as the server names those it puts there */
+const nameFor = (title: string, a: Attachment) => {
+  const ext = /\.[^.\s]{1,7}$/.exec(a.name)?.[0] ?? '.pdf', clean = (x: string) => x.replace(/[\\/\x00-\x1f]+/g, ' ').trim().slice(0, 150).trim()
+  return `${clean(title) || clean(a.name.slice(0, a.name.length - (a.name.endsWith(ext) ? ext.length : 0))) || a.hash.slice(0, 12)}${ext}`
+}
+/** AppData/bibcat/PDFs, made as far as it isn't there (looked for each time: the person may have moved it) */
+async function defaultFolder() {
+  let at = (await files.spaces()).find((s) => s.space === 'files')!.root.id
+  for (const name of DEFAULT_FOLDER) {
+    const there = (await files.list(at, { limit: 2000 })).nodes.find((n) => n.kind === 'folder' && !n.name_locked && n.name.toLowerCase() === name.toLowerCase())
+    at = (there ?? await files.mkdir(name, { parent: at })).id
+  }
+  return at
+}
+
+// The account's data leaves this browser (signed out, or another account's comes): the files attached here that its server hasn't yet are
+// kept, as its changes not sent are, under its id, for it alone: put back, and sent, as it's signed in here again
+type UnsentFile = { hash: string; blob: Blob }
+const asideOf = (account: string) => `unsent files ${account}`
+async function putAside(account: string | null | undefined) {
+  if (!account) return
+  const out: UnsentFile[] = (await read<UnsentFile[]>('meta', asideOf(account)).catch(() => undefined)) ?? []
+  for (const i of libraryStore.get().items.values()) for (const f of i.files) {
+    if (f.node || !editable(i) || out.some((x) => x.hash === f.hash)) continue
+    const blob = await read<Blob>('files', f.hash).catch(() => undefined)
+    if (blob) out.push({ hash: f.hash, blob })
+  }
+  if (out.length) await write('meta', (tx) => tx.objectStore('meta').put(out, asideOf(account)))
+}
+async function putBack(account: string | null | undefined) {
+  const kept = account ? await read<UnsentFile[]>('meta', asideOf(account)).catch(() => undefined) : undefined
+  if (!account || !kept) return
+  await write(['files', 'meta'], (tx) => { for (const x of kept) tx.objectStore('files').put(x.blob, x.hash); tx.objectStore('meta').delete(asideOf(account)) })
 }
 
 type Unsent = { n: number; failing: boolean }
@@ -195,18 +292,25 @@ export function sendFiles(): Promise<void> {
       do {
         again = false
         if (!connected()) return
-        const { files } = await conn.api<{ files: { hash: string }[] }>('GET', FILES)
-        const there = new Set(files.map((f) => f.hash))
-        const wanted = new Set([...libraryStore.get().items.values()].flatMap((i) => i.files.map((f) => f.hash)).filter((h) => !there.has(h)))
-        let left = 0, failed = 0
-        for (const hash of wanted) {
+        await putBack(engine.kept.account)
+        await settle()
+        // (those with no node: not in the person's files yet)
+        const wanted = new Map<string, { a: Attachment; title: string; shared: boolean }>()
+        for (const i of libraryStore.get().items.values()) if (editable(i)) for (const a of i.files) if (!a.node && !placing.has(a.hash)) wanted.set(a.hash, { a, title: String(i.csl.title ?? ''), shared: !!i.share })
+        let left = 0, failed = 0, folder = ''
+        for (const [hash, { a, title, shared }] of wanted) {
           const blob = await read<Blob>('files', hash).catch(() => undefined)
           if (!blob) continue // (not here either: another browser of the account's has it, and sends it)
           left++
           try {
-            const r = await conn.hub.upload(`${FILES}/${hash}`, blob, { type: 'application/octet-stream' })
-            if (r.status < 300) { left--; continue }
-            console.warn(`sync: a PDF not sent (${r.status})`)
+            // (in a shared collection: another member's, perhaps, that this browser has read: theirs, not to be put in this account's files)
+            if (shared && await stateOf(hash) !== 'none') { left--; continue }
+            folder ||= await defaultFolder()
+            const node = await files.upload(blob, { parent: folder, name: nameFor(title, a), type: blob.type || 'application/pdf' })
+            placed(hash, node)
+            left--
+            again = true // (where it's used, told)
+            continue
           } catch (e) { console.warn('sync: a PDF not sent:', e) }
           failed++
         }
@@ -226,8 +330,21 @@ export function sendFiles(): Promise<void> {
   })()
   return sending
 }
-/** One attached here: to the server as soon as it can be (and the rest that wait with it) */
-export const sendFile = (_hash: string, _blob: Blob) => void sendFiles()
+/** Being put where the person said, just now: not sent to the usual folder meanwhile */
+export const placing = new Set<string>()
+/** One kept here by this hash is this file on the server */
+export const placed = (hash: string, n: Node) => followFiles((f) => f.hash === hash && !f.node ? { hash: n.sha256 ?? hash, name: n.name_locked ? f.name : n.name, size: n.size ?? f.size, node: n.id } : f)
 // (each time the library's in step: as it opens, back from offline or from a server not reached; and every few minutes besides)
 engine.on((s) => { if (s === 'synced') void sendFiles() })
-if (typeof window !== 'undefined') setInterval(() => void sendFiles(), 5 * 60_000)
+if (typeof window !== 'undefined') {
+  setInterval(() => void sendFiles(), 5 * 60_000)
+  // (a file changed there, in dbcat or another app: how those attached are now. Only where one's used, or opened: not this)
+  let soon = 0
+  const ask = () => { clearTimeout(soon); soon = window.setTimeout(() => void sendFiles(), 400) }
+  // (one attached in another browser, come here: how its file is)
+  onChanges((changes) => { if (connected() && changes.some((c) => c.kind === 'item' && c.value?.files.some((f) => f.node && !drive.has(f.node)))) ask() })
+  conn.hub.on('server', (kind, data) => {
+    const d = data as { recent?: boolean; uses?: boolean } | undefined
+    if (kind === 'files' && !d?.recent && !d?.uses) ask()
+  })
+}

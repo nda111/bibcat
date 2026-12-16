@@ -103,7 +103,7 @@ with app() as a, tempfile.TemporaryDirectory() as tmp:
     expect(page.locator('[data-collection-row]')).to_have_count(0); expect(page.locator('[data-heading]:not([inert])')).to_have_text('모든 참고문헌')
 
     # a menu closed by a click elsewhere: only closed, what's under the click isn't clicked
-    page.get_by_role('button', name='언어').click(); expect(page.get_by_role('menu')).to_be_visible()
+    page.get_by_role('button', name='한국어').click(); expect(page.get_by_role('menu')).to_be_visible()  # (the row says the language in its own name, as every app's)
     b = items.first.bounding_box(); page.mouse.click(b['x'] + 200, b['y'] + b['height'] / 2); expect(page.get_by_role('menu')).to_have_count(0); page.wait_for_timeout(300); expect(page.locator('[data-item][aria-selected=true]')).to_have_count(0); expect(details).to_have_count(0)
 
     # the advanced search: conditions added by +, and taken off

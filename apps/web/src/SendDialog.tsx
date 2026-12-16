@@ -82,7 +82,7 @@ export function SendDialog({ items, onClose }: { items: Item[] | null; onClose: 
               <ul id="send-found" className="share-found">
                 {found.map((p, i) => (
                   <li key={p.id ?? p.username} className={`share-found-row${i === at ? ' on' : ''}`}
-                    onPointerDown={(e) => { e.preventDefault(); pick(p) }} onPointerMove={() => { if (i !== at) setAt(i) }}>
+                    onPointerDown={(e) => e.preventDefault()} onClick={() => pick(p)} onPointerMove={() => { if (i !== at) setAt(i) }}>
                     <Avatar p={p} />
                     <span className="account-who">
                       <span className="account-name">{whoOf(p)}</span>

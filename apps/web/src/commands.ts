@@ -2,7 +2,7 @@
 // F2 to rename, Delete or D to throw away, Ctrl+Z to undo)
 import type { MenuItem } from '@corecat/ui/components/action-menu'
 import { isKey, type Key } from '@corecat/ui/lib/keys'
-import { CheckCheck, ShieldCheck, Copy, Download, FileUp, FolderMinus, FolderPlus, LogOut, Pencil, Plus, Quote, Redo2, RotateCcw, Send, SquareArrowOutUpRight, Trash2, Undo2, UserPlus } from 'lucide-react'
+import { CheckCheck, ShieldCheck, Copy, Download, FileUp, FolderInput, FolderMinus, FolderPlus, HardDriveUpload, LogOut, Pencil, Plus, Quote, Redo2, RotateCcw, Send, SquareArrowOutUpRight, Trash2, Undo2, UserPlus } from 'lucide-react'
 import { PdfcatMark } from './icons'
 import type { ComponentType } from 'react'
 import { t, type TextKey } from './i18n'
@@ -12,10 +12,12 @@ export const COMMANDS = {
   add: { label: 'add', icon: Plus, shortcut: 'N', key: { key: 'n' } },
   import: { label: 'importInto', icon: FileUp, shortcut: 'Ctrl+O', key: { key: 'o', ctrl: true } },
   export: { label: 'exportThese', icon: Download, shortcut: 'P', key: { key: 'p' } },
+  exportToDrive: { label: 'exportToDrive', icon: HardDriveUpload },
   cite: { label: 'cite', icon: Quote, shortcut: 'C', key: { key: 'c' } },
   copyCitation: { label: 'copyCitation', icon: Copy, shortcut: 'Ctrl+C', key: { key: 'c', ctrl: true } },
   open: { label: 'openFile', icon: SquareArrowOutUpRight, shortcut: 'Enter', key: { key: 'enter' } },
   selectAll: { label: 'selectAll', icon: CheckCheck, shortcut: 'Ctrl+A', key: { key: 'a', ctrl: true } },
+  intoCollection: { label: 'intoCollection', icon: FolderInput },
   outOfCollection: { label: 'outOfCollection', icon: FolderMinus, shortcut: 'Shift+D', key: { key: 'd', shift: true } },
   trash: { label: 'toTrash', icon: Trash2, shortcut: 'D', key: { key: 'd' }, also: [{ key: 'delete' }], destructive: true },
   restore: { label: 'restore', icon: RotateCcw, shortcut: 'R', key: { key: 'r' } },

@@ -8,21 +8,24 @@ import { Spinner } from '@corecat/ui/components/spinner'
 import { Toaster } from '@corecat/ui/components/toaster'
 import { Tooltips } from '@corecat/ui/components/tooltips'
 import { isTyping } from '@corecat/ui/lib/keys'
+import { boxing } from '@corecat/ui/lib/marquee'
 import { transitions } from '@corecat/ui/motion'
 import { cn } from 'cn'
-import { ArrowLeft, ListFilter, Menu, MoreHorizontal, Plus, Redo2, Search, Trash2, Undo2, X } from 'lucide-react'
+import { ArrowLeft, CheckCheck, FolderInput, ListFilter, Menu, MoreHorizontal, Plus, Quote, Redo2, RotateCcw, Search, SquareCheck, Trash2, Undo2, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { useBack } from './back'
+import { useBack } from '@corecat/ui/lib/back'
 import { OnlineSection } from './online'
 import { COMMANDS, item, pressed } from './commands'
 import { useCompact } from './compact'
-import { attach, Details, DetailsWidth, openFile } from './Details'
+import { Details, DetailsWidth, openFile } from './Details'
+import { attach } from './drive'
 import { onPdfcat, openInPdfcat, openPaperInPdfcat, paperAt, pdfcatOpens } from './pdfcat'
-import { AddDialog, CiteDialog, Confirm, copyCitation, ExportDialog, ImportDialog, importChosen, type Importing } from './dialogs'
+import { AddDialog, CiteDialog, Confirm, copyCitation, ExportDialog, ImportDialog, importChosen, IntoDialog, type Importing } from './dialogs'
 import type { Drop } from './drag'
 import { Drawer } from './Drawer'
+import { useSwipe } from './swipe'
 import { read } from './formats'
 import { takeHanded } from './handed'
 import { answerAdd, OfferedDialog } from './Offered'
@@ -30,7 +33,7 @@ import { SendDialog } from './SendDialog'
 import { ShareHead, SharingDialogs, startSharing, useSharing } from './Sharing'
 import { ConfirmHost } from './Confirm'
 import { state as connState } from './hub'
-import { t, useLang } from './i18n'
+import { currentLang, t, useLang } from './i18n'
 import { Logo } from './icons'
 import { FadeText } from './FadeText'
 import { ItemList, sorted, type Sort } from './ItemList'
@@ -38,7 +41,8 @@ import { useKept } from './kept'
 import { addCollection, addItems, byRank, libraryStore, changeItems, erase, isReady, keepFile, load, rankOf, redo, renameCollection, restore, searchable, trash, undo, useLibrary, useSteps, type Collection, type Csl, type Item } from './library'
 import { referenceOfPdf } from './lookup'
 import { sectionKey, Sidebar, type Section } from './Sidebar'
-import { sendFile, startSync } from './sync'
+import { files as driveFiles, sendFiles, startSync } from './sync'
+import { DriveHost } from '@corecat/ui/drive'
 import { VerifyDialog } from './verify/VerifyDialog'
 import { CheckBar } from './verify/CheckBar'
 import { forget as forgetCheck, runStore, start as startCheck } from './verify/store'
@@ -51,8 +55,8 @@ async function addFiles(files: File[], also: Partial<Item>): Promise<{ added: It
   for (const file of files) {
     if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
       const a = await keepFile(file)
-      void sendFile(a.hash, file)
       added.push(...addItems([await referenceOfPdf(file)], { ...also, files: [a] }))
+      void sendFiles()
     } else {
       const found = read(await file.text())
       if (!found.items.length) toast.error(t('nothingRead', { name: file.name }))
@@ -146,6 +150,10 @@ function keptSection(): Section {
   return { kind: 'all' }
 }
 
+/** A dialog closed, not gone yet */
+const LEAVING = '[data-slot=dialog-content][data-state=closed]'
+let late = false // (a key pressed as one was leaving, told now)
+
 export function App() {
   useLang() // (all of it drawn anew in another language)
   const library = useLibrary(), compact = useCompact(), steps = useSteps()
@@ -160,8 +168,21 @@ export function App() {
   }, [query])
   const [sort, setSort] = useKept<string>('order', 'num up')
   const [picked, setPicked] = useState<Set<string>>(new Set()), [focus, setFocus] = useState<string | null>(null)
-  const [asking, setAsking] = useState<null | { what: 'add'; to: Section } | { what: 'cite'; ids: string[] } | { what: 'export'; ids: string[]; name: string } | { what: 'search' } | { what: 'tidy' } | { what: 'verify' } | { what: 'emptyTrash' } | { what: 'send'; ids: string[] }>(null)
+  const [asking, setAsking] = useState<null | { what: 'add'; to: Section } | { what: 'cite'; ids: string[] } | { what: 'export'; ids: string[]; name: string; drive?: boolean } | { what: 'search' } | { what: 'tidy' } | { what: 'verify' } | { what: 'emptyTrash' } | { what: 'send'; ids: string[] } | { what: 'into'; ids: string[] }>(null)
   const [importing, setImporting] = useState<(Importing & { also: Partial<Item> }) | null>(null)
+  // (a phone's: the reference looked at, its details over the list, without it picked; and picking, begun by holding one, or by Select)
+  const [lookId, setLookId] = useState<string | null>(null), [selectMode, setSelectMode] = useState(false), selecting = compact && (selectMode || picked.size > 0)
+  const stopSelecting = () => { setSelectMode(false); setPicked(new Set()) }
+  /** One shown: its details, beside the list (picked), or over it on a phone */
+  const look = (id: string) => { if (compact) { stopSelecting(); setLookId(id) } else { setPicked(new Set([id])); setFocus(id) } }
+  // (the window made narrow or wide: the one looked at still is)
+  const wasCompact = useRef(compact)
+  useEffect(() => {
+    if (wasCompact.current === compact) return
+    wasCompact.current = compact
+    if (compact) { if (picked.size === 1) { setLookId([...picked][0]!); setPicked(new Set()) } }
+    else { setSelectMode(false); setLookId(null); if (lookId) { setPicked(new Set([lookId])); setFocus(lookId) } }
+  }, [compact])
   const take = (files: File[], also: Partial<Item>) => void addFiles(files, also).then(({ added, importing }) => { if (added.length) show(added); if (importing) setImporting({ ...importing, also }) })
   const [searching, setSearching] = useState(false)
   // (what's being looked at, kept for the next time it's opened; a collection or tag that's gone since: all of them)
@@ -193,11 +214,11 @@ export function App() {
   const sharing = useSharing(), sharingNow = () => !!connState().hub.server && !!connState().hub.user
   const [pdfcatOpen, setPdfcatOpen] = useState(pdfcatOpens)
   useEffect(() => onPdfcat(() => setPdfcatOpen(pdfcatOpens())), [])
-  const one = focus && picked.size === 1 && picked.has(focus) ? library.items.get(focus) : undefined
+  const one = compact ? (lookId ? library.items.get(lookId) : undefined) : focus && picked.size === 1 && picked.has(focus) ? library.items.get(focus) : undefined
   const title = advanced ? t('advancedSearch') : section.kind === 'all' ? t('all') : section.kind === 'unfiled' ? t('unfiled') : section.kind === 'trash' ? t('trash') : section.kind === 'tag' ? `#${section.tag}` : collection?.name ?? ''
   /** one of one's own, shown: where it is, if it isn't in what's shown */
-  const showMine = (id: string) => { if (!shown.some((i) => i.id === id)) { go({ kind: 'all' }); setQuery('') } setPicked(new Set([id])); setFocus(id) }
-  const show = (items: Item[]) => { if (items.length === 1) { setPicked(new Set([items[0]!.id])); setFocus(items[0]!.id) } else setPicked(new Set(items.map((i) => i.id))) }
+  const showMine = (id: string) => { if (!shown.some((i) => i.id === id)) { go({ kind: 'all' }); setQuery('') } look(id) }
+  const show = (items: Item[]) => { if (items.length === 1) look(items[0]!.id); else if (!compact) setPicked(new Set(items.map((i) => i.id))) }
   // (where it's been: the mouse's Back and Forward buttons go between them)
   const been = useRef<{ back: Section[]; forth: Section[] }>({ back: [], forth: [] })
   const go = (to: Section, by?: 'back' | 'forth') => {
@@ -206,7 +227,7 @@ export function App() {
       else { been.current.back.push(section); if (by !== 'forth') been.current.forth = [] }
       if (been.current.back.length > 100) been.current.back.shift()
     }
-    setSection(to); setAdvanced(null); setPicked(new Set()); setFocus(null); setRenaming(false)
+    setSection(to); setAdvanced(null); stopSelecting(); setLookId(null); setFocus(null); setRenaming(false)
   }
   const there = (s: Section) => s.kind !== 'collection' || libraryStore.get().collections.has(s.id)
   /** To where it was before (or, forth, after); false: nowhere */
@@ -274,7 +295,9 @@ export function App() {
       [item('cite', some ? () => setAsking({ what: 'cite', ids: [...ids] }) : undefined), item('copyCitation', some ? () => void copyCitation(items) : undefined), item('open', file && (() => void openFile(file))), ...(inPdfcat ? [item('openPdfcat', inPdfcat)] : [])], // (only where there's a PDF to open: else not there at all)
       // (to another account's mailbox: connected only)
       sharing ? [item('send', some ? () => setAsking({ what: 'send', ids: [...ids] }) : undefined)] : [],
-      [item('export', some ? () => act.export(items, title) : undefined), item('verify', some ? () => act.verify(items, items.length === 1 ? String(items[0]!.csl.title ?? '') : title) : undefined, items.length === 1 ? t('verifyOne') : undefined), ...everyone],
+      [item('export', some ? () => act.export(items, title) : undefined), ...(sharing ? [item('exportToDrive', some ? () => setAsking({ what: 'export', ids: [...ids], name: items.length === 1 ? String(items[0]!.csl.title ?? '') || title : title, drive: true }) : undefined)] : []), item('verify', some ? () => act.verify(items, items.length === 1 ? String(items[0]!.csl.title ?? '') : title) : undefined, items.length === 1 ? t('verifyOne') : undefined), ...everyone],
+      // (a finger carries nothing to a collection at the side: asked for here)
+      compact ? [item('intoCollection', some ? () => setAsking({ what: 'into', ids: [...ids] }) : undefined)] : [],
       collection ? [item('outOfCollection', some ? () => changeItems(ids, (i) => ({ collections: i.collections.filter((c) => c !== collection.id) })) : undefined)] : [],
       [item('trash', some ? () => { trash(ids); setPicked(new Set()) } : undefined)],
     ]
@@ -284,18 +307,31 @@ export function App() {
   // Keys, as the menus say. (Escape: what's on top first: a dialog, then what's picked. A dialog or a menu open has its own keys.)
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (boxing.get()) return // (a box being drawn: Escape is its, and nothing's done to what it'd pick yet)
       if (document.querySelector('[role=dialog][data-state=open], [role=menu], [data-drawer]')) return
-      // (a dialog still on its way out, which would take the focus back from what the key opens: the key, once it's gone)
-      if (document.querySelector('[data-slot=dialog-content][data-state=closed]') && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) {
+      // (a dialog still on its way out, which would take the focus back from what the key opens: the key, once it's gone; or, the pointer
+      // pressed before that, just then, so that it comes before what that press does. Something else open by then: the key isn't for it)
+      if (!late && document.querySelector(LEAVING) && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) {
         e.preventDefault(); e.stopImmediatePropagation()
         const again = { key: e.key, code: e.code, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, bubbles: true, cancelable: true }
-        const wait = (n: number) => requestAnimationFrame(() => (document.querySelector('[data-slot=dialog-content][data-state=closed]') && n < 60 ? wait(n + 1) : (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', again))))
+        let told = false
+        const tell = () => {
+          if (told) return
+          told = true
+          window.removeEventListener('pointerdown', tell, { capture: true })
+          if (document.querySelector('[role=dialog][data-state=open], [role=menu][data-state=open]')) return
+          const at = document.activeElement
+          late = true
+          try { (!at || at.closest(LEAVING) ? document.body : at).dispatchEvent(new KeyboardEvent('keydown', again)) } finally { late = false }
+        }
+        window.addEventListener('pointerdown', tell, { capture: true })
+        const wait = (n: number) => requestAnimationFrame(() => (!told && document.querySelector(LEAVING) && n < 60 ? wait(n + 1) : tell()))
         return wait(0)
       }
       if (pressed(e, 'undo') || pressed(e, 'redo')) { if (isTyping(e.target)) return; e.preventDefault(); if (pressed(e, 'undo')) undo(); else redo(); return }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' || (e.ctrlKey || e.metaKey) && e.code === 'KeyF') { e.preventDefault(); search.current?.focus(); search.current?.select(); return }
       if (isTyping(e.target)) return
-      const ids = [...picked], items = itemsOf(ids), trashView = section.kind === 'trash' && !advanced
+      const ids = compact && one && !picked.size ? [one.id] : [...picked], items = itemsOf(ids), trashView = section.kind === 'trash' && !advanced
       const run = (fn: () => void) => { e.preventDefault(); fn() }
       if (pressed(e, 'selectAll')) run(() => setPicked(new Set(shown.map((i) => i.id))))
       else if (pressed(e, 'copyCitation') && items.length) run(() => void copyCitation(items))
@@ -312,7 +348,7 @@ export function App() {
       else if (pressed(e, 'restore') && trashView && items.length) run(() => restore(ids))
       else if (pressed(e, 'outOfCollection') && collection && items.length) run(() => changeItems(ids, (i) => ({ collections: i.collections.filter((c) => c !== collection.id) })))
       else if ((pressed(e, 'trash') || pressed(e, 'erase')) && items.length) run(() => { if (trashView) erase(ids); else trash(ids); setPicked(new Set()) })
-      else if (e.key === 'Escape' && (picked.size || advanced)) run(() => { if (picked.size) setPicked(new Set()); else setAdvanced(null) })
+      else if (e.key === 'Escape' && ((compact && one) || selecting || picked.size || advanced)) run(() => { if (compact && one) setLookId(null); else if (selecting || picked.size) stopSelecting(); else setAdvanced(null) })
     }
     // (before a dialog's own: one open then, Escape is its)
     window.addEventListener('keydown', key, { capture: true })
@@ -337,13 +373,19 @@ export function App() {
   })
   // The system's Back (a phone): the drawer, the details, the search (a detailed one's results) first; then where it was before (a collection in one, from it), as
   // the mouse's Back goes, and with nowhere before, all references. Its end is all references: only from there is bibcat left
-  useBack(compact, compact && (!!one || drawer || searching || !!advanced || section.kind !== 'all'), () => {
-    if (drawer) setDrawer(false)
-    else if (one) setPicked(new Set())
-    else if (searching) { setQuery(''); search.current?.blur() }
-    else if (advanced) setAdvanced(null)
-    else if (!stepTo('back')) go({ kind: 'all' })
-  })
+  // (each held on its own, the latest opened closed first: corecat's rule, every app's)
+  // (on a touch screen of any width, and in a narrow window)
+  // (the sections gone into: as many Backs as lead back to all references, each to the one before)
+  const path = been.current.back.filter(there), sinceAll = [...path].reverse().findIndex((s) => s.kind === 'all')
+  useBack(compact, section.kind === 'all' ? 0 : Math.min(40, (sinceAll < 0 ? path.length : sinceAll) + 1), () => { if (!stepTo('back')) go({ kind: 'all' }) })
+  useBack(compact, !!advanced, () => setAdvanced(null))
+  useBack(compact, searching, () => { setQuery(''); search.current?.blur() })
+  useBack(compact, selecting || picked.size > 0, stopSelecting)
+  useBack(compact, compact && !!one, () => setLookId(null))
+  useBack(compact, renaming, () => setRenaming(false))
+  useBack(compact, drawer, () => setDrawer(false))
+  // (a swipe from the left, while picking, ends it, as dbcat's does: the drawer isn't pulled out then)
+  useSwipe(selecting && !drawer && !one, stopSelecting)
 
   const empty = (
     <motion.div key="empty" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={transitions.base} className="m-auto flex max-w-sm flex-col items-center gap-3 p-8 text-center">
@@ -371,13 +413,34 @@ export function App() {
       <DetailsWidth onWidth={setDetailsWidth} />
       <input ref={picker} type="file" multiple hidden accept=".bib,.bibtex,.ris,.enw,.json,.pdf,application/pdf" onChange={(e) => { const files = [...(e.currentTarget.files ?? [])]; e.currentTarget.value = ''; if (files.length) { const to = importTo.current; importTo.current = section; take(files, alsoFor(to)) } }} />
       {!compact && <aside className="w-60 shrink-0 border-r">{sidebar()}</aside>}
-      <main className="flex min-w-0 flex-1 flex-col">
+      <main className="relative flex min-w-0 flex-1 flex-col">
+        {/* (a phone picking: how many, all of them, what's most done with them, the rest under More; × ends it: dbcat's bar) */}
+        <AnimatePresence>
+          {selecting && (
+            <motion.div key="picked" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={transitions.fast} id="picked-bar" className="bg-background absolute inset-x-0 top-0 z-20 flex h-12 items-center gap-0.5 border-b px-1.5">
+              <Button size="icon" variant="ghost" id="picked-close" aria-label={t('close')} onClick={stopSelecting}><X /></Button>
+              <span className="min-w-0 flex-1 truncate text-sm font-medium" id="picked-count">{t('selectedN', { n: String(picked.size) })}</span>
+              <Button size="icon" variant="ghost" id="picked-all" aria-label={t('selectAll')} title={t('selectAll')} onClick={() => setPicked(new Set(shown.map((i) => i.id)))}><CheckCheck /></Button>
+              {inTrash ? <>
+                <Button size="icon" variant="ghost" id="picked-restore" aria-label={t('restore')} title={t('restore')} disabled={!picked.size} onClick={() => { restore(picked); stopSelecting() }}><RotateCcw /></Button>
+                <Button size="icon" variant="ghost" id="picked-erase" aria-label={t('eraseNow')} title={t('eraseNow')} disabled={!picked.size} onClick={() => { erase(picked); stopSelecting() }}><Trash2 className="text-destructive" /></Button>
+              </> : <>
+                <Button size="icon" variant="ghost" id="picked-cite" aria-label={t('cite')} title={t('cite')} disabled={!picked.size} onClick={() => setAsking({ what: 'cite', ids: [...picked] })}><Quote /></Button>
+                <Button size="icon" variant="ghost" id="picked-into" aria-label={t('intoCollection')} title={t('intoCollection')} disabled={!picked.size} onClick={() => setAsking({ what: 'into', ids: [...picked] })}><FolderInput /></Button>
+                <Button size="icon" variant="ghost" id="picked-trash" aria-label={t('toTrash')} title={t('toTrash')} disabled={!picked.size} onClick={() => { trash(picked); stopSelecting() }}><Trash2 /></Button>
+                <ButtonMenu label={t('more')} items={menu(picked).flat()}><Button size="icon" variant="ghost" id="picked-more" aria-label={t('more')} disabled={!picked.size}><MoreHorizontal /></Button></ButtonMenu>
+              </>}
+            </motion.div>
+          )}
+        </AnimatePresence>
         <header data-searching={compact && searching ? '' : undefined} className="flex h-12 shrink-0 items-center gap-1.5 border-b px-3">
           {compact && <Button variant="ghost" size="icon" aria-label={t('menu')} onClick={() => setDrawer(true)}><Menu /></Button>}
           <Heading title={title} count={shown.length} collection={collection} renaming={renaming} onRenaming={setRenaming} />
           {advanced && <Button variant="ghost" size="icon-xs" aria-label={t('clear')} title={t('clear')} onClick={() => setAdvanced(null)}><X /></Button>}
           <SearchBox query={query} onQuery={setQuery} field={search} onOpen={setSearching} onEnter={() => setOnline(query.trim())} />
-          {step('undo')}{step('redo')}
+          {compact && shown.length > 0 && <Button variant="ghost" size="icon-sm" id="select" aria-label={t('select')} title={t('select')} onClick={() => setSelectMode(true)}><SquareCheck /></Button>}
+          {/* (a phone has no room for these two: under More there) */}
+          {!compact && <>{step('undo')}{step('redo')}</>}
           {/* (Add, or in the trash, Empty trash: the one button, its size, colour and words going from one to the other; what's before it slides along) */}
           <motion.button
             type="button" layout data-main-action={inTrash ? 'empty' : 'add'} transition={{ layout: SPRING }} title={inTrash ? undefined : `${t('add')} (N)`}
@@ -393,6 +456,7 @@ export function App() {
           </motion.button>
           <motion.span layout="position" transition={{ layout: SPRING }}>
             <ButtonMenu label={t('more')} items={[
+              ...(compact ? [item('undo', steps.undo ? undo : undefined), item('redo', steps.redo ? redo : undefined)] : []),
               item('import', inTrash ? undefined : () => act.import(section)),
               item('export', inSection.length && !inTrash ? () => act.export(inSection, title) : undefined, t('exportAll', { name: title })),
             ]}>
@@ -402,7 +466,7 @@ export function App() {
         </header>
         {/* (another part of the library: those in both slide to their places, the others fade out and in) */}
         <ItemList
-          items={shown} numbers={numbers} folders={folders} onFolder={(id) => go({ kind: 'collection', id })} picked={picked} compact={compact} empty={empty} menu={menu} folderMenu={folderMenu}
+          items={shown} numbers={numbers} folders={folders} onFolder={(id) => go({ kind: 'collection', id })} picked={picked} selecting={selecting} onOpen={look} compact={compact} empty={empty} menu={menu} folderMenu={folderMenu}
           online={query.trim().length > 1 && !advanced && !inTrash ? <OnlineSection text={online === query.trim() ? online : null} also={alsoFor(section)} onShow={showMine} onAdded={show} /> : undefined}
           ordered={!inTrash} onDrop={dropped} onPick={(ids, f) => { setPicked(ids); setFocus(f ?? null) }} sort={order} onSort={(to) => setSort(`${to.by} ${to.down ? 'down' : 'up'}`)}
         />
@@ -416,13 +480,13 @@ export function App() {
       <AnimatePresence>
         {compact && one && (
           <motion.div key="details" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 16 }} transition={transitions.fast} className="bg-muted fixed inset-0 z-40 flex flex-col">
-            <div className="flex h-12 shrink-0 items-center border-b px-2"><Button variant="ghost" size="icon" aria-label={t('back')} onClick={() => setPicked(new Set())}><ArrowLeft /></Button></div>
-            <ScrollArea className="flex-1"><Details item={one} onCite={() => setAsking({ what: 'cite', ids: [one.id] })} onClose={() => setPicked(new Set())} /></ScrollArea>
+            <div className="flex h-12 shrink-0 items-center border-b px-2"><Button variant="ghost" size="icon" aria-label={t('back')} onClick={() => setLookId(null)}><ArrowLeft /></Button></div>
+            <ScrollArea className="flex-1"><Details item={one} onCite={() => setAsking({ what: 'cite', ids: [one.id] })} onClose={() => setLookId(null)} /></ScrollArea>
           </motion.div>
         )}
       </AnimatePresence>
       {compact && (
-        <Drawer open={drawer} onOpen={compact ? () => setDrawer(true) : undefined} onClose={() => setDrawer(false)} tab="library" tabs={[{ value: 'library', label: t('library') }]} onTab={() => {}}>
+        <Drawer open={drawer} onOpen={compact && !selecting ? () => setDrawer(true) : undefined} onClose={() => setDrawer(false)} tab="library" tabs={[{ value: 'library', label: t('library') }]} onTab={() => {}}>
           {() => sidebar(() => setDrawer(false))}
         </Drawer>
       )}
@@ -431,16 +495,19 @@ export function App() {
       </div>
       <AddDialog open={asking?.what === 'add'} onClose={() => setAsking(null)} onShow={showMine} onImport={() => act.import(asking?.what === 'add' ? asking.to : section)} onAdded={show} onByHand={(id) => { fresh.current = id }} also={alsoFor(asking?.what === 'add' ? asking.to : section)} />
       <CiteDialog items={asking?.what === 'cite' ? asked : null} onClose={() => setAsking(null)} />
-      <ExportDialog items={asking?.what === 'export' ? asked : null} name={asking?.what === 'export' ? asking.name : title} onClose={() => setAsking(null)} />
+      <ExportDialog items={asking?.what === 'export' ? asked : null} name={asking?.what === 'export' ? asking.name : title} drive={asking?.what === 'export' && !!asking.drive} onClose={() => setAsking(null)} />
       <SearchDialog open={asking?.what === 'search'} query={advanced ?? NO_QUERY} onClose={() => setAsking(null)} onShow={(q) => { setAsking(null); setPicked(new Set()); setAdvanced(q) }} onExport={(items) => act.export(items, t('advancedSearch'))} />
       <ImportDialog what={importing} onClose={() => setImporting(null)} onImport={(chosen) => { if (!importing) return; const added = importChosen(importing, chosen, importing.also); setImporting(null); show(added); toast.success(t('added', { n: String(added.length) })) }} />
       <Confirm open={asking?.what === 'emptyTrash'} title={t('emptyTrashTitle', { n: String(inSection.length) })} text={t('emptyTrashText')} action={t('emptyTrash')} onYes={() => erase(inSection.map((i) => i.id))} onClose={() => setAsking(null)} />
       <TidyDialog open={asking?.what === 'tidy'} onClose={() => setAsking(null)} />
       <OfferedDialog />
       <SendDialog items={asking?.what === 'send' ? asked : null} onClose={() => setAsking(null)} />
+      <IntoDialog ids={asking?.what === 'into' ? asking.ids : null} onClose={() => setAsking(null)} onInto={(id, ids) => { dropped(ids, { kind: 'collection', id }); stopSelecting() }}
+        onNew={(ids) => { const made = addCollection(t('collectionUntitled'), null); changeItems(ids, (i) => ({ collections: [...i.collections, made.id] })); setLookId(null); go({ kind: 'collection', id: made.id }); setRenaming(true) }} />
       <SharingDialogs />
       <ConfirmHost />
-      <VerifyDialog open={asking?.what === 'verify'} onClose={() => { setAsking(null); forgetCheck() }} onShow={(id) => { if (!inSection.some((i) => i.id === id)) go({ kind: 'all' }); setPicked(new Set([id])); setFocus(id) }} />
+      <DriveHost files={driveFiles} lang={currentLang()} />
+      <VerifyDialog open={asking?.what === 'verify'} onClose={() => { setAsking(null); forgetCheck() }} onShow={(id) => { if (!inSection.some((i) => i.id === id)) go({ kind: 'all' }); look(id) }} />
       <Toaster />
       <Tooltips />
     </div>
