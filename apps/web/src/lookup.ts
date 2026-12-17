@@ -18,6 +18,29 @@ export function identify(text: string): Identifier | null {
   return null
 }
 
+/** The number in what arXiv prints up a first page's margin, taken for a title by some program ("arXiv:2508.10104v1 [cs.CV] 13 Aug 2025"); null: a title like any other */
+export const stampOf = (title?: string): string | null => /^\s*arxiv\s*:\s*(\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/\d{7})(?:v\d+)?(?:\s*\[[\w.-]+\])?(?:\s+\d{1,2}\s+\p{L}{3,9}\.?\s+\d{4})?\s*$/iu.exec(title ?? '')?.[1] ?? null
+const known = (s: unknown) => { try { return typeof s === 'string' ? identify(s) : null } catch { return null } }
+/** What identifies a reference: its DOI; or its arXiv number, in its number, its address, or (a stamp) its title */
+export function idOf(csl: Csl): Identifier | null {
+  const stamp = stampOf(csl.title)
+  return known(csl.DOI) ?? [csl.number, csl.URL].map(known).find((i) => i?.kind === 'arxiv') ?? (stamp ? { kind: 'arxiv', id: stamp } : null)
+}
+/** The same, as a word to compare by */
+export const idKey = (csl: Csl) => { const i = idOf(csl); return i && (i.kind === 'doi' ? i.doi : `arxiv ${i.id}`).toLowerCase() }
+/** A reference as it's registered, by what identifies it, over what was told of it; null: not found. `told`: without a title that's a stamp */
+export async function asRegistered(csl: Csl, signal?: AbortSignal): Promise<Csl | null> {
+  const id = idOf(csl), found = id && (await lookUp(id, signal).catch(() => null))
+  return found ? clean({ ...csl, ...found }) : null
+}
+/** Without a title that's only a stamp; its number kept */
+export function unstamped(csl: Csl): Csl {
+  const id = stampOf(csl.title)
+  if (!id) return csl
+  const { title: _, ...rest } = csl
+  return clean({ ...rest, ...(!rest.number && { number: `arXiv:${id}` }), ...(!rest.URL && { URL: `https://arxiv.org/abs/${id}` }) })
+}
+
 // What of CSL is kept: the variables citation styles know (what else the registries send, their reference lists and records, isn't)
 const FIELDS = new Set(['type', 'title', 'title-short', 'author', 'editor', 'translator', 'issued', 'accessed', 'container-title', 'container-title-short', 'collection-title',
   'volume', 'issue', 'page', 'number', 'edition', 'publisher', 'publisher-place', 'event-title', 'event-place', 'genre', 'DOI', 'URL', 'ISBN', 'ISSN', 'PMID', 'PMCID', 'abstract', 'language', 'note', 'number-of-pages', 'archive', 'archive_location'])

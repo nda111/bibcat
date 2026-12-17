@@ -13,6 +13,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useMemo, useRef, useState } from 'react'
 import { TYPES } from './Details'
 import { t, type TextKey } from './i18n'
+import { isStamped, PutRight } from './stamped'
 import { roleOf } from './shares'
 import { authorsOf, byRank, changeItems, nameOf, rankOf, trash, useLibrary, yearOf, type Item } from './library'
 
@@ -204,6 +205,7 @@ export function TidyDialog({ open, onClose }: { open: boolean; onClose: () => vo
   const library = useLibrary(), found = useRef<Item[][]>([])
   // (looked for only while it's open: among thousands that takes a while; as they were, as it closes)
   const groups = useMemo(() => (open ? (found.current = bundles([...library.items.values()].filter((i) => !i.trashed)).flatMap(duplicates)) : found.current), [library, open])
+  const stamped = useMemo(() => (open ? [...library.items.values()].filter(isStamped) : []), [library, open])
   // (each group's to go, as ticked; else, for those sure, all but the first; for those only suspected, none until they're looked at)
   const [ticked, setTicked] = useState<Record<string, string[]>>({})
   const keyOf = (g: Item[]) => g.map((i) => i.id).join()
@@ -217,6 +219,16 @@ export function TidyDialog({ open, onClose }: { open: boolean; onClose: () => vo
     <Dialog open={open} onOpenChange={(now) => { if (!now) onClose() }}>
       <DialogContent data-tidy aria-describedby={undefined} className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-2xl">
         <DialogHeader className="shrink-0"><DialogTitle>{t('tidyUp')}{groups.length > 0 && <span className="text-muted-foreground ml-2 text-sm font-normal tabular-nums">{groups.length}</span>}</DialogTitle></DialogHeader>
+        <AnimatePresence initial={false}>
+          {stamped.length > 0 && (
+            <motion.div key="stamped" data-tidy-stamped initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={transitions.base} className="shrink-0 overflow-hidden">
+              <div className="bg-card flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border p-3 text-sm">
+                <span className="min-w-0 flex-1 basis-60"><span className="block font-medium">{t('stampedN', { n: String(stamped.length) })}</span><span className="text-muted-foreground block truncate text-xs">{stamped.slice(0, 3).map((i) => i.csl.title).join(' · ')}{stamped.length > 3 ? ' …' : ''}</span></span>
+                <PutRight items={stamped} />
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
         {!groups.length && <p className="text-muted-foreground text-sm">{t('tidyLess')}</p>}
         {groups.length > 0 && (
           <ScrollArea className="-mx-3 min-h-0 flex-1 *:first:px-3">

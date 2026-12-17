@@ -3,6 +3,7 @@
 // account's browsers (see sync.ts). Every change is a whole reference or collection put, or one taken away: what's changed is told as
 // such (`changes`), in the order it was made, which is how it's sent.
 import { useSyncExternalStore } from 'react'
+import { forgetFound } from './related-kept'
 
 /** A reference as citation styles have it (CSL-JSON): its type, title, authors, where and when it was published... */
 export type Csl = {
@@ -167,6 +168,8 @@ function forget(changes: Change[]) {
   undos.splice(0, undos.length, ...undos.filter(keep)); redos.splice(0, redos.length, ...redos.filter(keep))
   stepsChanged()
 }
+/** The last thing done that can be undone, to know whether it's still that */
+export const lastStep = (): unknown => undos.at(-1)
 export function undo() {
   const step = undos.pop()
   if (!step) return false
@@ -237,6 +240,7 @@ export async function clearHere() {
   now = { items: new Map(), collections: new Map(), stubs: new Map(), refused: new Map() }
   tell()
   await write(['items', 'collections', 'files'], (tx) => { for (const s of ['items', 'collections', 'files'] as const) tx.objectStore(s).clear() })
+  await forgetFound() // (what papers were looked into, too)
 }
 
 // ---- what's done to it, as changes
@@ -248,6 +252,15 @@ export function addItems(csls: Csl[], also: Partial<Pick<Item, 'collections' | '
   const at = Date.now(), last = Math.max(0, ...[...now.items.values()].map(rankOf))
   const items = csls.map((csl, i): Item => ({ id: newId(), csl: clean(csl), tags: [], collections: [], files: [], note: '', ...also, added: at + i, modified: at + i, rank: Math.max(last, at) + i + 1 }))
   apply(items.map((value) => ({ kind: 'item', id: value.id, value })))
+  return items
+}
+/** Works found, put where the person says, all in one step to undo: new references, those there already filed there too, and collections made for it */
+export function addFound(csls: Csl[], there: string[], collections: string[], made: Collection[]): Item[] {
+  const at = Date.now(), last = Math.max(0, ...[...now.items.values()].map(rankOf)), changes: Change[] = made.map((value) => ({ kind: 'collection', id: value.id, value }))
+  const items = csls.map((csl, i): Item => ({ id: newId(), csl: clean(csl), tags: [], collections, files: [], note: '', added: at + i, modified: at + i, rank: Math.max(last, at) + i + 1 }))
+  changes.push(...items.map((value): Change => ({ kind: 'item', id: value.id, value })))
+  for (const id of there) { const i = now.items.get(id); if (i && collections.some((c) => !i.collections.includes(c))) changes.push({ kind: 'item', id, value: { ...i, collections: [...new Set([...i.collections, ...collections])], modified: at } }) }
+  if (changes.length) apply(changes)
   return items
 }
 /** One or more changed (each as `change` makes it, from how it is). What it's said to be changed into, its check is no longer of: gone. */

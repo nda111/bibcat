@@ -3,6 +3,50 @@
 What changed in each release of bibcat. The web app, the extension and the server plugin have one version together. The full notes,
 with how to install and update, are on [GitHub Releases](https://github.com/nda111/bibcat/releases).
 
+## 2.2.0 (2026-12-17)
+
+Related works for every paper (a list, by time, by topic, and the wider field round it), opened from pdfcat too; "What's new" in the
+sidebar; and the right-click menus in the order every CSW Studio app now shares. On corecat 1.7.0; the plugin works with corecat-server
+1.6 or later.
+
+**New**
+
+- "Related works" in a reference's details opens a window on what the paper builds on and what followed it. See it as a list, most cited
+  or newest first; "By time", what came before to the left and what followed to the right, with a line for each step of the way; or "By
+  topic", in named groups. Press a paper to go on to its own, and Back to return.
+- "Field" draws the wider field round a paper, two steps out: years across, and down, its strands, each named and in its own colour. Only
+  the main lines are drawn; press a paper for all of its own.
+- On a computer, "By time" is a window of five columns over the years, with < and > at its two ends: back, the past fills the window,
+  then a column a press; on, the same with what followed. It slides, and the years at the top turn digit by digit. Only the lines among
+  the five columns are drawn: they slide with the papers, and fade in and out as columns come and go.
+- "Related works" in pdfcat opens this window for the paper pdfcat shows, without adding it to your library; "Add this paper" at its
+  head adds it. Other apps can ask for it too.
+- A picked paper's line at the bottom of a drawing fades in, from one paper to another, and away.
+- Those in your library are marked. Adding others, one or several, asks where: the library, your collections, or a new one.
+- Each paper stands in the year it came out at a conference or in a journal, the earliest of those; a preprint's year counts only where
+  there's nothing else.
+- "How these build on each other" in a collection's menu shows the same of the collection's own papers.
+- All this is looked up at OpenAlex, and only as you open it: the paper's DOI is sent, or its title, and the titles of some papers found;
+  for a collection, its papers' DOIs. What it knows can have gaps and mistakes, and the groups and strands are made automatically.
+
+- "What's new" in the sidebar, with a lightbulb lit while there's news you haven't opened: a page for each new thing, and the
+  earlier releases' in a list. It never opens by itself.
+- One reference exported, to a file or to dbcat, is named by its title, not by the collection it was picked in.
+- BibTeX in the Cite window, beside the styles: as it's exported, with `\cite{…}` for the text. Picked, Ctrl+C copies it too.
+
+**Changed**
+
+- The right-click and long-press menus follow one order in every CSW Studio app: open, then make or change, then copy and send, then
+  select, then remove. A reference's menu has Related works; "Export ▸" opens To a file… or To dbcat…; Remove from this collection sits
+  beside Move to trash. A collection's menu has "How these build on each other…" at its top.
+- The same words as the other apps: "Delete permanently" in the trash (was "Delete for good"), and in Korean "휴지통으로 이동" and
+  "완전히 삭제".
+
+**Fixed**
+
+- A paper handed over by pdfcat or the extension with only an arXiv number is looked up by it. One could come in named "arXiv:2508.10104v1
+  [cs.CV] 13 Aug 2025". If you have such a reference, its details offer to put it right, and so do "Tidy up" and the reference check.
+
 ## 2.1.0 (2026-12-17)
 
 Attached PDFs become your own files on your server, which dbcat, the new files app, shows; and bibcat is easier to use on a phone.

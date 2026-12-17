@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import { fromText } from './dialogs'
 import { t } from './i18n'
 import { addItems, clean, isReady, keepFile, libraryStore, type Csl, type Item } from './library'
-import { referenceOfPdf, tidy } from './lookup'
+import { asRegistered, referenceOfPdf, tidy, unstamped } from './lookup'
 import { offer, offersIn } from './Offered'
 import { sendFiles } from './sync'
 
@@ -17,7 +17,7 @@ type Asked = { source: 'bibcat-ext'; id: string } & ({ type: 'add'; items: Given
 /** One reference, from what's given of it: looked up, or as told, or from its first file */
 async function referenceOf(g: Given, files: File[]): Promise<Csl | null> {
   if (g.what) { const { found } = await fromText(g.what); if (found[0]) return found[0] }
-  if (g.csl) return clean(tidy(g.csl))
+  if (g.csl) { const csl = clean(tidy(g.csl)); return (!csl.DOI && (await asRegistered(csl))) || unstamped(csl) }
   if (files[0]) {
     return referenceOfPdf(files[0])
   }
@@ -50,7 +50,31 @@ async function add(given: Given[], collection: string | undefined, onAdded: (ite
   return added.length
 }
 
+// ---- a paper to show the related works of, not added (#related=, from pdfcat, or the bus: Offered.tsx): shown, and nothing's added
+// unless asked. Any site could make such a link: it only shows what OpenAlex says of the paper
+let showRelated: ((csl: Csl, guessed: boolean) => void) | null = null, waiting: [Csl, boolean] | null = null
+/** Where a paper to show the related works of goes (App.tsx: the window); one handed before there's a place waits for it */
+export function takeRelated(to: (csl: Csl, guessed: boolean) => void) {
+  showRelated = to
+  if (waiting) { to(...waiting); waiting = null }
+  return () => { showRelated = null }
+}
+/** A paper's CSL, as handed: shown (false: nothing in it to show) */
+export function relatedTo(given: unknown) {
+  if (!given || typeof given !== 'object' || Array.isArray(given)) return false
+  const x = given as Record<string, unknown>, csl = unstamped(clean(tidy(x))), guessed = Array.isArray((x.custom as { guessed?: unknown } | undefined)?.guessed) && ((x.custom as { guessed: unknown[] }).guessed.includes('title'))
+  if (!csl.DOI && !csl.number && !csl.URL && !String(csl.title ?? '').trim()) return false
+  if (showRelated) showRelated(csl, guessed); else waiting = [csl, guessed]
+  return true
+}
+
 async function fromAddress() {
+  const r = /^#related=(.*)$/s.exec(location.hash)
+  if (r) {
+    history.replaceState(history.state, '', location.pathname + location.search)
+    try { relatedTo(JSON.parse(decodeURIComponent(r[1]!))) } catch (e) { console.error(e); toast.error(t('offeredBad')) }
+    return
+  }
   const m = /^#add=(.*)$/s.exec(location.hash)
   if (!m) return
   history.replaceState(history.state, '', location.pathname + location.search)

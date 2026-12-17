@@ -230,14 +230,18 @@ try:
             return {n['name']: n['id'] for n in nodes}
         out = a.page.locator('[data-export]'); count = a.items.count(); assert count > 1
         def export(to, kind):
-            a.page.keyboard.press('Control+a'); a.items.first.click(button='right'); a.page.get_by_role('menuitem', name=re.compile(f'^{to}')).click()
+            a.page.keyboard.press('Control+a'); a.items.first.click(button='right'); a.page.get_by_role('menuitem', name=re.compile('^내보내기')).click(); a.page.get_by_role('menuitem', name=re.compile(f'^{to}')).click()
             expect(out.get_by_role('radio')).to_have_text(['bibcat', 'BibTeX', 'RIS', 'EndNote', 'CSL-JSON']); out.get_by_role('radio', name=kind, exact=True).click()
         a.items.first.click()
+        # Export ▸, by keys: → opens it beside its row, ← back to the menu, Esc closes it all (bibcat task 50)
+        a.items.first.click(button='right'); row = a.page.get_by_role('menuitem', name=re.compile('^내보내기')); row.focus(); a.page.keyboard.press('ArrowRight')
+        expect(a.page.get_by_role('menuitem', name=re.compile('^dbcat으로'))).to_be_visible(); a.page.keyboard.press('ArrowLeft'); expect(a.page.get_by_role('menuitem', name=re.compile('^dbcat으로'))).to_have_count(0)
+        expect(row).to_be_visible(); a.page.keyboard.press('Escape'); expect(a.page.get_by_role('menu')).to_have_count(0)
         for kind, ending in (('bibcat', '.bibcat.json'), ('BibTeX', '.bib'), ('RIS', '.ris'), ('EndNote', '.enw'), ('CSL-JSON', '.json')):
-            export('내보내기…', kind)
+            export('파일로…', kind)
             with a.page.expect_download() as d: out.locator('[data-save]').click()
             plain, name = pathlib.Path(d.value.path()).read_bytes(), d.value.suggested_filename; assert name.endswith(ending) and plain, name
-            expect(out).to_have_count(0); export('dbcat에 내보내기…', kind); out.locator('[data-save]').click(); here(a, name)  # (nothing asked of a name that's there: each has its own)
+            expect(out).to_have_count(0); export('dbcat으로…', kind); out.locator('[data-save]').click(); here(a, name)  # (nothing asked of a name that's there: each has its own)
             node = until(lambda: there('AppData', 'bibcat', 'PDFs'), lambda n: name in n)[name]
             got = boss.get(f'/api/dbcat/store/{node}/content').content; assert got == plain, (kind, got[:200], plain[:200])
             if kind == 'bibcat':  # (read back: all of them in it)
@@ -280,6 +284,12 @@ try:
         assert said == {'ok': True, 'added': 1}, said
         expect(b.page.get_by_text('pdfcat에서 1개 추가함')).to_be_visible(); expect(b.items.filter(has_text='Sent From pdfcat')).to_have_count(1)
         expect(a.items.filter(has_text='Sent From pdfcat')).to_have_count(1, timeout=15_000)
+        # and to show a paper's related works (`related`): its window opens; nothing's added
+        RELATED = ASK.replace("type: 'add', id, body: { works }", "type: 'related', id, body: { work: works }")
+        from openalex import OpenAlex; OpenAlex(b.page.context)  # (its lookups: the test's own answers)
+        n = b.items.count(); said = hub_frame.evaluate(RELATED, {'type': 'article-journal', 'title': 'A Paper Shown, Not Added', 'author': [{'family': 'Kim'}]}); assert said == {'ok': True}, said
+        expect(b.page.locator('[data-related] [data-slot=dialog-title]').first).to_contain_text('A Paper Shown, Not Added'); assert b.items.count() == n
+        assert hub_frame.evaluate(RELATED, {'type': 'article-journal'}) == {'ok': False}; b.page.keyboard.press('Escape'); expect(b.page.locator('[data-related]')).to_have_count(0)
 
         # references sent to another account: in cat's mailbox, with the note; added there as cat chooses (the offered dialog)
         d = browse(); connect(d, 'cat'); expect(d.page.locator('#btn-mail')).to_be_visible(timeout=15_000)
@@ -350,9 +360,9 @@ try:
         def by_menu(name, do): window.get_by_role('option').filter(has_text=name).click(button='right'); b.page.get_by_role('menuitem', name=re.compile(do)).click()
         by_menu(at, '이름 바꾸기'); expect(window.locator('[data-drive-naming]')).to_be_focused(); b.page.keyboard.type('Shared, renamed'); b.page.keyboard.press('Enter')
         expect(d.details.locator('[data-attachment]')).to_contain_text('Shared, renamed.pdf', timeout=15_000); expect(window.locator('[data-drive-naming]')).to_have_count(0); b.page.wait_for_timeout(700)
-        by_menu('Shared, renamed', '삭제'); expect(b.page.locator('#drive-used-ok')).to_be_visible(); b.page.click('#drive-used-ok'); until(lambda: boss.get(f'/api/dbcat/store/{theirs_node}').json()['in_trash'], bool)
+        by_menu('Shared, renamed', '휴지통으로 이동'); expect(b.page.locator('#drive-used-ok')).to_be_visible(); b.page.click('#drive-used-ok'); until(lambda: boss.get(f'/api/dbcat/store/{theirs_node}').json()['in_trash'], bool)
         b.page.locator('[data-sonner-toast]').get_by_role('button', name='실행 취소').click(); until(lambda: boss.get(f'/api/dbcat/store/{theirs_node}').json()['in_trash'], lambda x: not x); expect(window.get_by_role('option').filter(has_text='Shared, renamed')).to_be_visible()  # (undone, while that's still said)
-        by_menu('Shared, renamed', '삭제'); b.page.click('#drive-used-ok'); until(lambda: boss.get(f'/api/dbcat/store/{theirs_node}').json()['in_trash'], bool)
+        by_menu('Shared, renamed', '휴지통으로 이동'); b.page.click('#drive-used-ok'); until(lambda: boss.get(f'/api/dbcat/store/{theirs_node}').json()['in_trash'], bool)
         d.page.mouse.move(5, 5); d.details.locator('[data-attachment]').hover()  # (asked as it's about to be opened)
         expect(d.details.locator('[data-said]')).to_have_text('주인이 휴지통에 넣음', timeout=15_000); expect(d.details.locator('[data-restore]')).to_have_count(0)
         boss.post(f'/api/dbcat/store/{theirs_node}/restore').raise_for_status(); b.page.keyboard.press('Escape'); expect(window).to_have_count(0)
@@ -376,9 +386,13 @@ try:
         a.page.context.route(re.compile(r'.*/api/bibcat/store/uploads.*$'), lambda route: route.abort() if off[0] else route.continue_())
         a.items.filter(has_text='Sent From pdfcat').click(); a.details.locator('input[type=file]').set_input_files([{'name': 'late.pdf', 'mimeType': 'application/pdf', 'buffer': late}]); here(a)
         expect(a.details.get_by_role('button', name='late.pdf', exact=True)).to_be_visible(); until(state, lambda s: any(f['name'] == 'late.pdf' for i in s[0].values() for f in i.get('files', [])))
+        # (what papers were looked into, kept in this browser: gone with the rest)
+        FOUND = "(put) => new Promise((ok) => { const r = indexedDB.open('bibcat'); r.onsuccess = () => { const s = r.result.transaction('meta', 'readwrite').objectStore('meta'), q = put ? s.put({ at: Date.now() }, 'related W1') : s.get('related W1'); q.onsuccess = () => { ok(!!q.result); r.result.close() } } })"
+        assert a.page.evaluate(FOUND, True) and a.page.evaluate(FOUND, False)
         a.account.click(); a.page.wait_for_selector('#account-disconnect', state='visible'); a.page.click('#account-disconnect')
         expect(a.page.locator('#confirm')).to_contain_text('연결을 끊을까요'); a.page.click('#confirm-ok')
         expect(a.page.locator('#account-connect')).to_be_visible(timeout=15_000); expect(a.page.locator('#confirm')).to_have_count(0); a.page.keyboard.press('Escape'); expect(a.account).to_have_text('계정')
+        until(lambda: a.page.evaluate(FOUND, False), lambda there: not there)
         expect(a.items).to_have_count(0, timeout=15_000); expect(a.page.get_by_role('heading', name='라이브러리가 비어 있습니다')).to_be_visible()
         a.page.reload(); expect(a.page.get_by_role('heading', name='라이브러리가 비어 있습니다')).to_be_visible(); expect(a.items).to_have_count(0)
         assert idb_files(a) == 0 and not has(late); off[0] = False

@@ -1,6 +1,7 @@
 // References offered to bibcat by an address (#add=…: from pdfcat, or any link): asked about before anything's added, as any site
 // could make such a link. What they are (looked up, as they are), where they'd go (this browser, or an account on a server), into which
 // collection; those already there left out to begin with. Added, the page that opened this one (pdfcat) is told how many.
+import { relatedTo } from './handed'
 import { Button } from '@corecat/ui/components/button'
 import { Checkbox } from '@corecat/ui/components/checkbox'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@corecat/ui/components/dialog'
@@ -13,14 +14,14 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { t } from './i18n'
 import { addItems, apply, authorsOf, byRank, clean, libraryStore, useLibrary, yearOf, type Csl, type Item } from './library'
-import { identify, lookUp, tidy } from './lookup'
+import { asRegistered, identify, idKey, idOf, lookUp, tidy, unstamped } from './lookup'
 import { appOrigin, family } from '@corecat/client'
 import { hubOrigin, startHub, useAccountWhere } from './hub'
 
 /** As many as are taken from one address; more are left out, and that's said */
 export const MOST = 500
 /** One offered: what identifies it, or a reference as told (CSL-JSON) */
-export type Offer = { what: string } | { csl: Csl }
+export type Offer = { what: string } | { csl: Csl; /** its title was only read off the page (pdfcat says so) */ guessed?: boolean }
 /** `from`: sent by another account (bibcat's mailbox: messages.ts), with its note; `taken`: told once they're added */
 type Offered = { offers: Offer[]; cut: number; from?: { name: string; note: string }; taken?: () => void; dropped?: () => void }
 
@@ -35,12 +36,14 @@ export function offer(offers: Offer[], more: Pick<Offered, 'from' | 'taken' | 'd
 const useOffered = () => useSyncExternalStore((l) => { listeners.add(l); return () => void listeners.delete(l) }, () => queue[0] ?? null)
 const next = () => { queue = queue.slice(1); tell() }
 
+/** Whether the one that sent it only guessed its title (agreed with pdfcat: CSL's `custom`, { guessed: ['title'] }) */
+const guessedIn = (x: Record<string, unknown>) => { const g = (x.custom as { guessed?: unknown } | undefined)?.guessed; return Array.isArray(g) && g.includes('title') }
 /** What an address says is offered: identifiers one a line, a reference as CSL-JSON, or several as an array of them */
 export function offersIn(text: string): Offer[] {
   const s = text.trim()
   if (s.startsWith('[') || s.startsWith('{')) {
     const data = JSON.parse(s) as unknown
-    return (Array.isArray(data) ? data : [data]).filter((x): x is Record<string, unknown> => !!x && typeof x === 'object').map((x) => ({ csl: clean(tidy(x)) }))
+    return (Array.isArray(data) ? data : [data]).filter((x): x is Record<string, unknown> => !!x && typeof x === 'object').map((x) => ({ csl: unstamped(clean(tidy(x))), guessed: guessedIn(x) }))
   }
   return s.split(/\n+/).map((l) => l.trim()).filter(Boolean).map((what) => ({ what }))
 }
@@ -52,10 +55,10 @@ void hubOrigin().then((h) => (h && !['localhost', '127.0.0.1'].includes(location
 
 const norm = (s = '') => s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 const firstOf = (c: Csl) => norm(c.author?.[0]?.family ?? c.author?.[0]?.literal ?? '')
-/** It's in the library already: its DOI, or its title with its first author */
+/** It's in the library already: its DOI or arXiv number, or its title with its first author */
 function already(c: Csl, items: Item[]) {
-  const doi = c.DOI?.toLowerCase(), title = norm(c.title)
-  return items.some((i) => !i.trashed && ((doi && i.csl.DOI?.toLowerCase() === doi) || (title && norm(i.csl.title) === title && firstOf(i.csl) === firstOf(c))))
+  const id = idKey(c), title = norm(c.title)
+  return items.some((i) => !i.trashed && ((id && idKey(i.csl) === id) || (title && norm(i.csl.title) === title && firstOf(i.csl) === firstOf(c))))
 }
 
 type Row = { offer: Offer; csl: Csl | null; state: 'looking' | 'found' | 'missing' | 'given' }
@@ -69,7 +72,7 @@ export function OfferedDialog() {
   useEffect(() => {
     if (!offered) return
     const stop = new AbortController()
-    const start: Row[] = offered.offers.map((o) => ('csl' in o ? { offer: o, csl: o.csl, state: fill && o.csl.DOI ? 'looking' : 'given' } : { offer: o, csl: null, state: 'looking' }))
+    const start: Row[] = offered.offers.map((o) => ('csl' in o ? { offer: o, csl: o.csl, state: fill && idOf(o.csl) ? 'looking' : 'given' } : { offer: o, csl: null, state: 'looking' }))
     setRows(start)
     setPicked(new Set(start.map((r, k) => (r.csl && !already(r.csl, items) ? k : -1)).filter((k) => k >= 0)))
     let at = 0
@@ -77,11 +80,11 @@ export function OfferedDialog() {
       while (at < start.length && !stop.signal.aborted) {
         const k = at++, r = start[k]!
         if (r.state !== 'looking') continue
-        const id = 'what' in r.offer ? identify(r.offer.what) : identify(r.csl!.DOI!)
-        const found = id && (await lookUp(id, stop.signal).catch(() => null))
+        const id = 'what' in r.offer ? identify(r.offer.what) : null
+        const found = 'csl' in r.offer ? await asRegistered(r.offer.csl, stop.signal) : id && (await lookUp(id, stop.signal).catch(() => null))
         if (stop.signal.aborted) return
         // (looked up: what the registry says; a reference given, that over what was told of it)
-        const csl = found ? ('csl' in r.offer ? { ...r.offer.csl, ...found } : found) : 'csl' in r.offer ? r.offer.csl : null
+        const csl = found ?? ('csl' in r.offer ? r.offer.csl : null)
         setRows((now) => now.map((x, j) => (j === k ? { ...x, csl, state: found ? 'found' : 'csl' in r.offer ? 'given' : 'missing' } : x)))
         setPicked((now) => { const n = new Set(now); if (csl && !already(csl, items)) n.add(k); else n.delete(k); return n })
       }
@@ -103,6 +106,9 @@ export function OfferedDialog() {
   const take = () => {
     setBusy(true)
     const added = addItems(chosen.map((c) => clean(c)), { collections: into && library.collections.has(into) ? [into] : [] })
+    // (a title only guessed, and nothing found to say better: said in its note)
+    const chosenRows = rows.filter((r, k) => picked.has(k) && r.csl), unsure = added.filter((_, k) => { const r = chosenRows[k]!; return r.state !== 'found' && 'csl' in r.offer && r.offer.guessed && r.csl!.title })
+    if (unsure.length) apply(unsure.map((i) => ({ kind: 'item', id: i.id, value: { ...i, note: t('titleGuessed') } })), 'aside')
     toast.success(t('added', { n: String(added.length) }))
     offered.taken?.()
     taken = true
@@ -162,22 +168,25 @@ export function OfferedDialog() {
 /**
  * Another CSW Studio app asking bibcat to `add` works ({ works: CSL-JSON[] }: pdfcat's references, through the user's server or a bibcat
  * tab here: corecat's family). Asked by an app of the family, not an address any site could make, they're added at once (those already
- * in the library left out), and filled in from their DOIs as those are looked up. Answered: { ok, added }.
+ * in the library left out), and filled in by their DOIs or arXiv numbers as those are looked up (what's found over what was told). Answered: { ok, added }.
  */
 export function answerAdd() {
+  // (a paper to show the related works of, not added: as #related= is; handed.ts)
+  void startHub().then(() => family.answer('related', (body) => ({ ok: relatedTo((body as { work?: unknown } | null)?.work) })))
   void startHub().then(() => family.answer('add', (body, from) => {
     const works = (body as { works?: unknown } | null)?.works
     if (!Array.isArray(works)) return { ok: false, reason: 'works' }
     const items = [...libraryStore.get().items.values()]
-    const fresh = works.slice(0, MOST).filter((x): x is Record<string, unknown> => !!x && typeof x === 'object').map((x) => clean(tidy(x))).filter((c) => !already(c, items))
-    const added = addItems(fresh)
+    const fresh = works.slice(0, MOST).filter((x): x is Record<string, unknown> => !!x && typeof x === 'object').map((x) => ({ csl: unstamped(clean(tidy(x))), guessed: guessedIn(x) })).filter((x) => !already(x.csl, items))
+    const added = addItems(fresh.map((x) => x.csl))
     if (added.length) toast.success(t('addedFrom', { n: String(added.length), app: String(from ?? 'pdfcat') }))
     void (async () => {
-      for (const it of added) {
-        const id = it.csl.DOI ? identify(it.csl.DOI) : null, found = id && (await lookUp(id).catch(() => null))
+      for (const [k, it] of added.entries()) {
+        const found = await asRegistered(it.csl)
         const now = libraryStore.get().items.get(it.id)
         // (what was looked up, not a change made: no step to undo, but sent as the rest)
         if (found && now) apply([{ kind: 'item', id: it.id, value: { ...now, csl: clean({ ...now.csl, ...found }), modified: Date.now() } }], 'aside')
+        else if (now && fresh[k]!.guessed && now.csl.title && !now.note) apply([{ kind: 'item', id: it.id, value: { ...now, note: t('titleGuessed'), modified: Date.now() } }], 'aside')
       }
     })()
     return { ok: true, added: added.length }

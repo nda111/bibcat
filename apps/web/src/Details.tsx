@@ -4,7 +4,7 @@ import { openInPdfcat, paperAt } from './pdfcat'
 import { PdfcatMark } from './icons'
 import { transitions } from '@corecat/ui/motion'
 import { cn } from 'cn'
-import { Check, ExternalLink, File, FileText, FolderPlus, HardDrive, Paperclip, Quote, RotateCcw, Trash2, X } from 'lucide-react'
+import { Check, ChevronRight, ExternalLink, File, FileText, FolderPlus, HardDrive, Paperclip, Quote, RotateCcw, Trash2, Waypoints, X } from 'lucide-react'
 import { AnimatePresence, motion, useIsPresent } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
@@ -13,6 +13,7 @@ import { changeItems, restore, trash, useLibrary, webLink, type Attachment, type
 import { attach, attachFromDrive, bringBack, detach } from './drive'
 import { fileFor, files, stateOf, useDrive, useDriveSeen, useStorage } from './sync'
 import { useConn } from './hub'
+import { isStamped, PutRight } from './stamped'
 
 /** The kinds of reference there are to choose from (CSL's, the ones most often met) */
 export const TYPES = ['article-journal', 'paper-conference', 'article', 'book', 'chapter', 'thesis', 'report', 'webpage', 'dataset', 'software', 'manuscript', 'patent'] as const
@@ -189,7 +190,7 @@ export function DetailsWidth({ onWidth }: { onWidth: (px: number) => void }) {
 
 /** One reference, all of it, to be changed: committed as it's written. Saved (Ctrl+Enter), it's closed (`onClose`); that's offered once
  * something's changed. */
-export function Details({ item, onCite, onClose }: { item: Item; onCite: () => void; onClose: () => void }) {
+export function Details({ item, onCite, onRelated, onClose }: { item: Item; onCite: () => void; /** its related works, in a window of their own (Related.tsx) */ onRelated: () => void; onClose: () => void }) {
   const conn = useConn(), stored = useStorage(), online = !!conn.hub.server && !!conn.hub.user && !!stored
   const library = useLibrary(), picker = useRef<HTMLInputElement>(null), box = useRef<HTMLDivElement>(null)
   // (as it was when it was opened: changed since, or being written now, there's something to save)
@@ -227,8 +228,20 @@ export function Details({ item, onCite, onClose }: { item: Item; onCite: () => v
             </motion.div>
           )}
         </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {isStamped(item) && (
+            <motion.div key="stamped" data-stamped initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={transitions.base} className="-mb-4 overflow-hidden">
+              <div className="bg-secondary mb-4 flex items-center justify-between gap-3 rounded-md px-3 py-2 text-sm"><span className="break-keep">{t('stampSaid')}</span><PutRight items={[item]} /></div>
+            </motion.div>
+          )}
+        </AnimatePresence>
         {field('title', t('colTitle'), text('title'), (v) => set({ title: v }), { className: '[&_input]:text-base [&_input]:font-semibold' })}
         <Buttons onCite={onCite} doi={item.csl.DOI} link={webLink(item.csl.URL)} trashed={!!item.trashed} onTrash={() => { trash([item.id]); onClose() }} dirty={dirty} onSave={save} />
+        <button type="button" data-open-related title={t('relatedSends')} onClick={onRelated} className="bg-card hover:border-primary/45 hover:bg-selected/40 group/related flex items-center gap-2.5 rounded-md border px-3 py-2 text-left transition-colors duration-200">
+          <Waypoints className="text-primary size-4 shrink-0" />
+          <span className="flex min-w-0 flex-1 flex-col"><span className="text-sm font-medium">{t('related')}</span><span className="text-muted-foreground truncate text-xs">{t('relatedAbout')}</span></span>
+          <ChevronRight className="text-muted-foreground size-4 shrink-0 transition-transform duration-200 group-hover/related:translate-x-0.5" />
+        </button>
         <label className="flex flex-col gap-1">
           <span className="text-muted-foreground text-xs">{t('type')}</span>
           <Select

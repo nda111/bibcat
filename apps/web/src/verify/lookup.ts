@@ -27,7 +27,7 @@ export const hurry = (times: number) => { speed = times }
 const answers = new Map<string, unknown>() // (for as long as the page is open; null: there's none)
 
 /** What's at an address; null: it has none */
-async function ask<T>(source: SourceId, path: string, signal: AbortSignal): Promise<T | null> {
+export async function ask<T>(source: SourceId, path: string, signal: AbortSignal): Promise<T | null> {
   const { site, every, tries } = SOURCES[source], url = site + path
   if (answers.has(url)) return answers.get(url) as T | null
   const mine = turns[source].catch(() => {}).then(async () => {

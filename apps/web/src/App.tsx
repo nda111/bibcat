@@ -11,12 +11,13 @@ import { isTyping } from '@corecat/ui/lib/keys'
 import { boxing } from '@corecat/ui/lib/marquee'
 import { transitions } from '@corecat/ui/motion'
 import { cn } from 'cn'
-import { ArrowLeft, CheckCheck, FolderInput, ListFilter, Menu, MoreHorizontal, Plus, Quote, Redo2, RotateCcw, Search, SquareCheck, Trash2, Undo2, X } from 'lucide-react'
+import { ArrowLeft, CheckCheck, FolderInput, ListFilter, Menu, MoreHorizontal, Plus, Quote, Redo2, RotateCcw, Search, SquareCheck, Trash2, Undo2, Waypoints, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useBack } from '@corecat/ui/lib/back'
 import { OnlineSection } from './online'
+import { RelatedDialog, type Drawn } from './Related'
 import { COMMANDS, item, pressed } from './commands'
 import { useCompact } from './compact'
 import { Details, DetailsWidth, openFile } from './Details'
@@ -27,7 +28,7 @@ import type { Drop } from './drag'
 import { Drawer } from './Drawer'
 import { useSwipe } from './swipe'
 import { read } from './formats'
-import { takeHanded } from './handed'
+import { takeHanded, takeRelated } from './handed'
 import { answerAdd, OfferedDialog } from './Offered'
 import { SendDialog } from './SendDialog'
 import { ShareHead, SharingDialogs, startSharing, useSharing } from './Sharing'
@@ -191,13 +192,16 @@ export function App() {
     if (!isReady()) return
     if ((section.kind === 'collection' && !library.collections.has(section.id)) || (section.kind === 'tag' && ![...library.items.values()].some((i) => !i.trashed && i.tags.includes(section.tag)))) setSection({ kind: 'all' })
   }, [library])
+  const [related, setRelated] = useState<Drawn | null>(null)
   const [drawer, setDrawer] = useState(false), [dropping, setDropping] = useState(false), [renaming, setRenaming] = useState(false), [detailsWidth, setDetailsWidth] = useState(380)
   const picker = useRef<HTMLInputElement>(null), search = useRef<HTMLInputElement>(null), importTo = useRef<Section>(section), fresh = useRef<string | null>(null)
   useEffect(() => {
     let stop = () => {}
     // (the library first; then followed through the hub (sync.ts), and other apps answered (`add`: Offered.tsx))
+    // (a paper handed to show the related works of, not added: as an item of its own that isn't in the library)
+    const unrelated = takeRelated((csl) => setRelated({ source: { item: { id: `handed ${Date.now()}`, csl, tags: [], collections: [], files: [], note: '', added: 0, modified: 0 } }, handed: true }))
     void load().then(() => { stop = takeHanded(() => {}); answerAdd(); return startSync() }).then(() => { startSharing() })
-    return () => stop()
+    return () => { stop(); unrelated() }
   }, [])
 
   const order: Sort = { by: sort.split(' ')[0] as Sort['by'], down: sort.endsWith('down') }
@@ -263,6 +267,7 @@ export function App() {
     import: (to: Section) => { importTo.current = to; picker.current?.click() },
     export: (items: Item[], name: string) => setAsking({ what: 'export', ids: items.map((i) => i.id), name }),
     search: () => setAsking({ what: 'search' }),
+    related: (items: Item[], name: string) => setRelated({ items, name }),
     tidy: () => setAsking({ what: 'tidy' }),
     // (the same ones as are being checked: that's shown; others: checked instead)
     verify: (items: Item[], name: string) => {
@@ -291,18 +296,23 @@ export function App() {
     const items = itemsOf(ids), some = items.length > 0, file = items.length === 1 ? items[0]!.files[0] : undefined, inPdfcat = items.length === 1 ? pdfcatOf(items[0]!) : undefined
     const everyone = [item('selectAll', shown.length ? () => setPicked(new Set(shown.map((i) => i.id))) : undefined)]
     if (section.kind === 'trash' && !advanced) return [[item('restore', some ? () => restore(ids) : undefined)], everyone, [item('erase', some ? () => erase(ids) : undefined)]]
+    // (by the shared order of every app's menus, csw-studio task 07: open / make, change / copy, send / select / remove)
+    const toFile = item('export', some ? () => act.export(items, title) : undefined)
+    const toDrive = sharing && stored ? item('exportToDrive', some ? () => setAsking({ what: 'export', ids: [...ids], name: items.length === 1 ? String(items[0]!.csl.title ?? '') || title : title, drive: true }) : undefined, t('exportToDbcat')) : null
     return [
-      [item('cite', some ? () => setAsking({ what: 'cite', ids: [...ids] }) : undefined), item('copyCitation', some ? () => void copyCitation(items) : undefined), item('open', file && (() => void openFile(file))), ...(inPdfcat ? [item('openPdfcat', inPdfcat)] : [])], // (only where there's a PDF to open: else not there at all)
-      // (to another account's mailbox: connected only)
-      sharing ? [item('send', some ? () => setAsking({ what: 'send', ids: [...ids] }) : undefined)] : [],
-      [item('export', some ? () => act.export(items, title) : undefined), ...(sharing && stored ? [item('exportToDrive', some ? () => setAsking({ what: 'export', ids: [...ids], name: items.length === 1 ? String(items[0]!.csl.title ?? '') || title : title, drive: true }) : undefined)] : []), item('verify', some ? () => act.verify(items, items.length === 1 ? String(items[0]!.csl.title ?? '') : title) : undefined, items.length === 1 ? t('verifyOne') : undefined), ...everyone],
+      // (Open in pdfcat only where there's a PDF or a paper to open: else not there at all)
+      [item('open', file && (() => void openFile(file))), ...(inPdfcat ? [item('openPdfcat', inPdfcat)] : []), ...(items.length === 1 ? [{ label: t('related'), icon: Waypoints, run: () => setRelated({ source: { item: items[0]! } }) }] : [])],
       // (a finger carries nothing to a collection at the side: asked for here)
-      compact ? [item('intoCollection', some ? () => setAsking({ what: 'into', ids: [...ids] }) : undefined)] : [],
-      collection ? [item('outOfCollection', some ? () => changeItems(ids, (i) => ({ collections: i.collections.filter((c) => c !== collection.id) })) : undefined)] : [],
-      [item('trash', some ? () => { trash(ids); setPicked(new Set()) } : undefined)],
+      [item('cite', some ? () => setAsking({ what: 'cite', ids: [...ids] }) : undefined), item('verify', some ? () => act.verify(items, items.length === 1 ? String(items[0]!.csl.title ?? '') : title) : undefined, items.length === 1 ? t('verifyOne') : undefined), ...(compact ? [item('intoCollection', some ? () => setAsking({ what: 'into', ids: [...ids] }) : undefined)] : [])],
+      // (to another account's mailbox: connected only; to dbcat: with My files there, under Export)
+      [item('copyCitation', some ? () => void copyCitation(items) : undefined), ...(sharing ? [item('send', some ? () => setAsking({ what: 'send', ids: [...ids] }) : undefined)] : []),
+        toDrive ? { label: t('exportMenu'), icon: COMMANDS.export.icon, items: [{ ...toFile, label: t('exportToFile') }, toDrive] } : toFile],
+      everyone,
+      [...(collection ? [item('outOfCollection', some ? () => changeItems(ids, (i) => ({ collections: i.collections.filter((c) => c !== collection.id) })) : undefined)] : []), item('trash', some ? () => { trash(ids); setPicked(new Set()) } : undefined)],
     ]
   }
-  const folderMenu = (c: Collection): MenuItem[][] => [[{ label: t('open'), icon: ListFilter, run: () => go({ kind: 'collection', id: c.id }) }], [item('export', () => act.export(all.filter((i) => !i.trashed && i.collections.includes(c.id)), c.name), t('exportAll', { name: c.name }))]]
+  const draws = (items: Item[], name: string): MenuItem => ({ label: t('lineageMenu'), icon: Waypoints, run: items.length > 1 ? () => setRelated({ items, name }) : undefined })
+  const folderMenu = (c: Collection): MenuItem[][] => [[{ label: t('open'), icon: ListFilter, run: () => go({ kind: 'collection', id: c.id }) }, draws(all.filter((i) => !i.trashed && i.collections.includes(c.id)), c.name)], [item('export', () => act.export(all.filter((i) => !i.trashed && i.collections.includes(c.id)), c.name), t('exportAll', { name: c.name }))]]
 
   // Keys, as the menus say. (Escape: what's on top first: a dialog, then what's picked. A dialog or a menu open has its own keys.)
   useEffect(() => {
@@ -459,6 +469,7 @@ export function App() {
               ...(compact ? [item('undo', steps.undo ? undo : undefined), item('redo', steps.redo ? redo : undefined)] : []),
               item('import', inTrash ? undefined : () => act.import(section)),
               item('export', inSection.length && !inTrash ? () => act.export(inSection, title) : undefined, t('exportAll', { name: title })),
+              ...(inTrash ? [] : [draws(inSection, title)]),
             ]}>
               <Button variant="ghost" size="icon-sm" aria-label={t('more')} title={t('more')}><MoreHorizontal /></Button>
             </ButtonMenu>
@@ -474,14 +485,14 @@ export function App() {
       </main>
       {!compact && (
         <SidePanel id="details" side="right" title={t('details')} glide={{ duration: 0.2, ease: [0.35, 0.1, 0.15, 1] }} width={{ initial: detailsWidth, min: detailsWidth, max: Math.max(detailsWidth, 720) }} open={!!one} text={{ resize: t('resize') }} className="bg-muted">
-          {() => one ? <ScrollArea className="flex-1"><Details item={one} onCite={() => setAsking({ what: 'cite', ids: [one.id] })} onClose={() => setPicked(new Set())} /></ScrollArea> : null}
+          {() => one ? <ScrollArea className="flex-1"><Details item={one} onCite={() => setAsking({ what: 'cite', ids: [one.id] })} onRelated={() => setRelated({ source: { item: one } })} onClose={() => setPicked(new Set())} /></ScrollArea> : null}
         </SidePanel>
       )}
       <AnimatePresence>
         {compact && one && (
           <motion.div key="details" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 16 }} transition={transitions.fast} className="bg-muted fixed inset-0 z-40 flex flex-col">
             <div className="flex h-12 shrink-0 items-center border-b px-2"><Button variant="ghost" size="icon" aria-label={t('back')} onClick={() => setLookId(null)}><ArrowLeft /></Button></div>
-            <ScrollArea className="flex-1"><Details item={one} onCite={() => setAsking({ what: 'cite', ids: [one.id] })} onClose={() => setLookId(null)} /></ScrollArea>
+            <ScrollArea className="flex-1"><Details item={one} onCite={() => setAsking({ what: 'cite', ids: [one.id] })} onRelated={() => setRelated({ source: { item: one } })} onClose={() => setLookId(null)} /></ScrollArea>
           </motion.div>
         )}
       </AnimatePresence>
@@ -495,6 +506,12 @@ export function App() {
       </div>
       <AddDialog open={asking?.what === 'add'} onClose={() => setAsking(null)} onShow={showMine} onImport={() => act.import(asking?.what === 'add' ? asking.to : section)} onAdded={show} onByHand={(id) => { fresh.current = id }} also={alsoFor(asking?.what === 'add' ? asking.to : section)} />
       <CiteDialog items={asking?.what === 'cite' ? asked : null} onClose={() => setAsking(null)} />
+      <RelatedDialog of={related} also={alsoFor(section)} onClose={() => setRelated(null)} onShow={(ids) => {
+        setRelated(null)
+        if (ids.length === 1) return showMine(ids[0]!)
+        if (!ids.every((id) => shown.some((i) => i.id === id))) { go({ kind: 'all' }); setQuery('') }
+        if (!compact) setPicked(new Set(ids))
+      }} />
       <ExportDialog items={asking?.what === 'export' ? asked : null} name={asking?.what === 'export' ? asking.name : title} drive={asking?.what === 'export' && !!asking.drive} onClose={() => setAsking(null)} />
       <SearchDialog open={asking?.what === 'search'} query={advanced ?? NO_QUERY} onClose={() => setAsking(null)} onShow={(q) => { setAsking(null); setPicked(new Set()); setAdvanced(q) }} onExport={(items) => act.export(items, t('advancedSearch'))} />
       <ImportDialog what={importing} onClose={() => setImporting(null)} onImport={(chosen) => { if (!importing) return; const added = importChosen(importing, chosen, importing.also); setImporting(null); show(added); toast.success(t('added', { n: String(added.length) })) }} />

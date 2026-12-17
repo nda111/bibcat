@@ -72,7 +72,11 @@ export async function check(ref: Reference, signal: AbortSignal): Promise<Checke
       if (there) {
         // (the same people's, of the same year: it was called something else when it was cited)
         const fit = fits(ref, there)
-        if (!isIt(fit, ref) && fit.first && fit.authors && fit.year) {
+        if (!ref.title && there.title) {
+          // (no title to go by: what its number is of)
+          could.push({ found: there, fit: { ...fit, title: 'near', by: 1 } })
+          note(source, 'found')
+        } else if (!isIt(fit, ref) && fit.first && fit.authors && fit.year) {
           could.push({ found: there, fit: { ...fit, title: 'near' } })
           note(source, 'found')
         } else if (ref.title && there.title && script(ref.title) !== script(there.title) && fit.year !== false) {

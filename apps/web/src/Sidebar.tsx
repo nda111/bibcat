@@ -1,3 +1,4 @@
+import { NEWS, RELEASES } from './news'
 import { ActionMenu, type MenuItem } from '@corecat/ui/components/action-menu'
 import { Button } from '@corecat/ui/components/button'
 import { ChangingText } from '@corecat/ui/components/changing-text'
@@ -6,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { ScrollArea } from '@corecat/ui/components/scroll-area'
 import { transitions } from '@corecat/ui/motion'
 import { cn } from 'cn'
-import { ChevronRight, CopyCheck, Folder, FolderSymlink, Users, FolderPlus, Hash, Inbox, Library, SearchCheck, ShieldCheck, Trash2 } from 'lucide-react'
+import { ChevronRight, CopyCheck, Folder, FolderPlus, FolderSymlink, Hash, Inbox, Library, SearchCheck, ShieldCheck, Trash2, Users, Waypoints } from 'lucide-react'
 import { toast } from 'sonner'
 import { install, useInstallable } from './install'
 import { SIDE_ROW, SideFoot, SideHead, SideRow } from '@corecat/ui/components/app-sidebar'
@@ -32,7 +33,7 @@ export type Section = { kind: 'all' } | { kind: 'unfiled' } | { kind: 'trash' } 
 export const sameSection = (a: Section, b: Section) => a.kind === b.kind && (a.kind !== 'collection' || a.id === (b as typeof a).id) && (a.kind !== 'tag' || a.tag === (b as typeof a).tag)
 export const sectionKey = (s: Section) => s.kind === 'collection' ? `c ${s.id}` : s.kind === 'tag' ? `t ${s.tag}` : s.kind
 /** What can be done from the side with a part of the library (App has it done) */
-export type SideActions = { add: (to: Section) => void; import: (to: Section) => void; export: (items: Item[], name: string) => void; verify: (items: Item[], name: string) => void; search: () => void; tidy: () => void; verifyAll: () => void }
+export type SideActions = { add: (to: Section) => void; import: (to: Section) => void; export: (items: Item[], name: string) => void; verify: (items: Item[], name: string) => void; search: () => void; tidy: () => void; verifyAll: () => void; /** how some build on each other (Related.tsx) */ related: (items: Item[], name: string) => void }
 
 /** The library's parts down the side: all of it, those in no collection, the trash; the collections, one in another; the tags */
 export function Sidebar({ section, onSection, onPicked, act }: { section: Section; onSection: (to: Section) => void; /** one chosen (in a drawer: it closes) */ onPicked?: () => void; act: SideActions }) {
@@ -140,12 +141,12 @@ export function Sidebar({ section, onSection, onPicked, act }: { section: Sectio
           <>
             <ActionMenu groups={pickedWith(c).length > 1 ? (() => {
               const all = pickedWith(c), refs = here.filter((i) => i.collections.some((x) => all.some((g) => g.id === x))), name = t('collectionsN', { n: String(all.length) })
-              return [[item('export', refs.length ? () => act.export(refs, name) : undefined, t('exportAll', { name })), item('verify', refs.length ? () => act.verify(refs, name) : undefined)], [item('deleteCollection', () => removeAll(all), t('collectionsDelete', { n: String(all.length) }))]]
+              return [[item('verify', refs.length ? () => act.verify(refs, name) : undefined)], [item('export', refs.length ? () => act.export(refs, name) : undefined, t('exportAll', { name }))], [item('deleteCollection', () => removeAll(all), t('collectionsDelete', { n: String(all.length) }))]]
             })() : [
-              [item('add', () => act.add(to)), item('subcollection', () => sub(c.id)), item('rename', () => setRenaming(c.id))],
-              [item('import', () => act.import(to)), item('export', inCollection(c.id).length ? () => act.export(inCollection(c.id), c.name) : undefined, t('exportAll', { name: c.name })), item('verify', inCollection(c.id).length ? () => act.verify(inCollection(c.id), c.name) : undefined)],
+              [drawn(inCollection(c.id), c.name)],
+              [item('add', () => act.add(to)), item('subcollection', () => sub(c.id)), item('rename', () => setRenaming(c.id)), item('import', () => act.import(to)), item('verify', inCollection(c.id).length ? () => act.verify(inCollection(c.id), c.name) : undefined)],
               // (sharing: a collection of the account's own, or a shared one's root; leaving, one shared with it)
-              ...(sharing && !inShare(c) ? [[item('share', () => openShare(c))]] : []),
+              [...(sharing && !inShare(c) ? [item('share', () => openShare(c))] : []), item('export', inCollection(c.id).length ? () => act.export(inCollection(c.id), c.name) : undefined, t('exportAll', { name: c.name }))],
               [received(c) ? item('leaveShare', () => void endShare(c)) : item('deleteCollection', () => remove(c))],
             ]}>
               <div data-collection-row={c.id} data-key={c.id} onPointerDown={(e) => dragCollection(e, c)} className="relative data-[drop-into]:bg-primary/15 data-[drop-into]:ring-primary/50 rounded-md transition-[background-color,box-shadow] duration-200 data-[drop-into]:ring-2">
@@ -188,6 +189,8 @@ export function Sidebar({ section, onSection, onPicked, act }: { section: Sectio
     removeCollection(c.id)
     if (section.kind === 'collection' && all.has(section.id)) go({ kind: 'all' })
   }
+  // (a collection's: how its papers build on each other; two at least)
+  const drawn = (items: Item[], name: string): MenuItem => ({ label: t('lineageMenu'), icon: Waypoints, run: items.length > 1 ? () => act.related(items, name) : undefined })
   const libraryMenu = (to: Section, list: Item[], name: string): MenuItem[][] => [
     [item('add', () => act.add(to)), item('newCollection', () => sub(null)), item('import', () => act.import(to))],
     [item('export', list.length ? () => act.export(list, name) : undefined, t('exportAll', { name }))],
@@ -223,7 +226,7 @@ export function Sidebar({ section, onSection, onPicked, act }: { section: Sectio
             {tags.size > 0 && grows('tags', <h2 className="text-muted-foreground mt-4 flex h-7 items-center px-3 text-xs font-medium">{t('tags')}</h2>)}
             {[...tags].sort(([a], [b]) => a.localeCompare(b)).map(([tag, n]) => grows(`tag ${tag}`, (
               <ActionMenu groups={[
-                [item('rename', () => setRenamingTag(tag)), item('export', () => act.export(here.filter((i) => i.tags.includes(tag)), tag), t('exportAll', { name: `#${tag}` }))],
+                [item('rename', () => setRenamingTag(tag))], [item('export', () => act.export(here.filter((i) => i.tags.includes(tag)), tag), t('exportAll', { name: `#${tag}` }))],
                 [item('deleteTag', () => setAsking({ what: 'tag', tag }))],
               ]}>
                 <div className="relative">{nameField(renamingTag === tag, tag, 0, (name) => { if (name && name !== tag) { renameTag(tag, name); if (section.kind === 'tag' && section.tag === tag) go({ kind: 'tag', tag: name }) } setRenamingTag(null) })}{row({ kind: 'tag', tag }, <Hash />, tag, n)}</div>
@@ -253,6 +256,8 @@ export function Sidebar({ section, onSection, onPicked, act }: { section: Sectio
       {/* (every app's foot, in the one order: Install the app (while it can be: not once it's installed, nor in the app itself), Mailbox,
           Account, Language, About; corecat's words) */}
       <SideFoot
+        news={NEWS}
+        releases={RELEASES}
         className="border-t px-2 py-2" lang={currentLang()}
         install={installable ? () => void install().then((done) => { if (done) toast.success(t('installed'), { duration: 8_000 }) }).catch(console.error) : null}
         mail={<MailButton className={SIDE_ROW} />}

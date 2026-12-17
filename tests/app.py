@@ -35,7 +35,9 @@ class App:
         # bibcat of one's own (its hello.json), as the browser says of that too)
         page.on('console', lambda m: (self.problems.append(m.text), print(m.type, m.text[:600], flush=True)) if m.type == 'error' and '(Not Found)' not in m.text and not m.location.get('url', '').startswith('chrome-extension://') else None)
         page.goto(url)
-        self.items = page.locator('[data-item]:not(.corecat-lifted *)')  # (not the copy corecat's drag carries, or lands, of a row)
+        # (drawn, and corecat's loading circle gone: what's pressed from here is the app's)
+        page.locator('main header').first.wait_for(timeout=20_000); page.locator('.corecat-loading').first.wait_for(state='detached', timeout=20_000)
+        self.items = page.locator('[data-item]:not(.corecat-lifted *):not([role=menu] *)')  # (not the copy corecat's drag carries, or lands, of a row; nor a menu's rows, which corecat 1.7 marks data-item too)
         self.picker = page.locator('input[type=file]').first
         self.details = page.locator('[data-details]')
         self.dialog = page.get_by_role('dialog')

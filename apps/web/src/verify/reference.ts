@@ -1,6 +1,7 @@
 // A reference of the library as the check takes it, and what's said of what it found (as pdfcat says it)
 import { t } from '../i18n'
 import { nameOf, yearOf, type Item } from '../library'
+import { stampOf } from '../lookup'
 import type { Checked } from './check'
 import type { Kind, Reference } from './list'
 import { SOURCES } from './lookup'
@@ -9,7 +10,8 @@ const KIND_OF: Record<string, Kind> = { 'article-journal': 'journal', 'paper-con
 
 /** A reference as the check takes it */
 export function referenceOf(i: Item): Reference {
-  const c = i.csl, doi = (c.DOI ?? '').trim(), arxiv = /10\.48550\/arxiv\.(\S+)/i.exec(doi)?.[1] ?? /arxiv\.org\/(?:abs|pdf)\/([\w.\-/]+?)(?:v\d+)?(?:\.pdf)?$/i.exec(c.URL ?? '')?.[1] ?? ''
+  // (a title that's arXiv's stamp is none: known by the number in it)
+  const stamp = stampOf(i.csl.title), c = stamp ? { ...i.csl, title: '' } : i.csl, doi = (c.DOI ?? '').trim(), arxiv = /10\.48550\/arxiv\.(\S+)/i.exec(doi)?.[1] ?? /arxiv\.org\/(?:abs|pdf)\/([\w.\-/]+?)(?:v\d+)?(?:\.pdf)?$/i.exec(c.URL ?? '')?.[1] ?? stamp ?? ''
   const authors = (c.author ?? []).map(nameOf).join(', '), year = yearOf(c), venue = String(c['container-title'] ?? '')
   // (one that's only an address, not in anything (a page of documentation, say): a web page)
   const kind: Kind = arxiv && !c['container-title'] ? 'arxiv' : KIND_OF[c.type ?? ''] ?? (c.URL && !doi && !c['container-title'] && !c.publisher ? (/github\.com|gitlab\.|pypi\.org|npmjs\./i.test(c.URL) ? 'software' : 'web') : 'other')

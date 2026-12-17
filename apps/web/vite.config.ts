@@ -15,7 +15,7 @@ import { defineConfig, type Plugin } from 'vite'
 const CSP = [
   "default-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", // (the PDF report's font cutter)
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' blob: data:", "font-src 'self' data:", "connect-src 'self' https://api.crossref.org https://api.datacite.org https://api.semanticscholar.org", "worker-src 'self'",
+  "img-src 'self' blob: data:", "font-src 'self' data:", "connect-src 'self' https://api.crossref.org https://api.datacite.org https://api.semanticscholar.org https://api.openalex.org", "worker-src 'self'",
   "frame-src 'self' blob: https: http://*.localhost:*", "object-src 'none'", "base-uri 'self'", "form-action 'none'",
 ].join('; ')
 
@@ -68,6 +68,8 @@ export default defineConfig({
   build: { rollupOptions: { input: [here('index.html'), here('privacy.html')] } },
   base: './', // works at a domain's root and under /bibcat/ alike
   // (corecatUi first: React loaded once, the app's; and corecat's loading between pages in each)
+  // (one copy of each of these, whether corecat comes from its release files or, while developing, its sibling folder)
+  resolve: { dedupe: ['react', 'react-dom', 'radix-ui', 'motion', 'motion-dom', 'sonner', 'lucide-react', '@corecat/client'] },
   plugins: [corecatUi(), react(), tailwindcss(), csp, offline],
   server: { port: 5174, strictPort: true },
 })

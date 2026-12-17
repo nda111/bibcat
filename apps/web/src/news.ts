@@ -1,0 +1,54 @@
+// "What's new" (corecat 1.7.0's bulb in the sidebar's foot): the newest release's news as pages, a picture and a sentence or two each,
+// and the earlier ones a line a feature ("Earlier"). The pictures are of invented papers only (public/news, made by tests/news_pictures.py
+// from tests/news_world.py), never of real papers or anyone's library.
+import type { News } from '@corecat/ui/components/whats-new'
+import { Rows3, Shapes, Waypoints } from 'lucide-react'
+
+export const RELEASES = 'https://github.com/nda111/bibcat/releases'
+export const NEWS: News[] = [
+  {
+    version: '2.2.0', date: '2026-12-17',
+    items: [
+      { picture: '/news/2.2.0-related.webp', icon: Waypoints,
+        en: { title: 'Related works', text: 'Open a paper’s related works from its details: what it builds on and what followed it, most cited or newest first. Press one to go on to its own, and add any of them where you like.' },
+        ko: { title: '관련 논문', text: '세부 정보에서 논문의 관련 논문을 열어 보세요. 이 논문이 인용한 논문과 이 논문을 인용한 논문을 인용 많은 순이나 최신순으로 볼 수 있고, 눌러서 그 논문의 관련 논문으로 넘어가거나 원하는 곳에 추가할 수 있어요.' } },
+      { picture: '/news/2.2.0-time.webm', icon: Waypoints,
+        en: { title: 'By time', text: 'See how they build on each other, the past to the left and what followed to the right. < and > slide through the years, which turn as a dial.' },
+        ko: { title: '시간순', text: '논문들이 서로 어떻게 이어지는지 봐요. 왼쪽이 과거, 오른쪽이 이후예요. < 와 > 로 연도를 넘기면 위쪽 연도가 다이얼처럼 돌아가요.' } },
+      { picture: '/news/2.2.0-field.webp', icon: Rows3,
+        en: { title: 'The field round a paper', text: '“Field” draws the papers two steps out, years across and the field’s strands down, each named and in its own colour. Only the main lines are drawn.' },
+        ko: { title: '흐름', text: '‘흐름’은 두 단계 둘레의 논문을 가로로는 연도, 세로로는 분야의 갈래로 그려요. 갈래마다 이름과 색이 있고, 줄기만 선으로 이어요.' } },
+      { picture: '/news/2.2.0-pdfcat.webp', icon: Shapes,
+        en: { title: 'From pdfcat, and BibTeX', text: 'pdfcat’s “Related works” opens this for the paper you’re reading, without adding it. Cite now has BibTeX beside the styles, and a paper known by its arXiv number is found by it.' },
+        ko: { title: 'pdfcat에서, 그리고 BibTeX', text: 'pdfcat의 ‘관련 논문’이 읽고 있는 논문의 관련 논문을 라이브러리에 넣지 않고 바로 열어요. 인용 창에는 BibTeX가 생겼고, arXiv 번호만 있는 논문도 그 번호로 찾아요.' } },
+    ],
+  },
+  { version: '2.1.0', date: '2026-12-17', items: [
+    { en: { title: 'PDFs in dbcat', text: 'Attached PDFs are your own files on your server, shown in dbcat; the reference follows them as they move.' }, ko: { title: 'dbcat의 PDF', text: '첨부한 PDF가 서버의 내 파일이 되어 dbcat에 보이고, 옮겨도 참고문헌이 따라가요.' } },
+    { en: { title: 'Export to dbcat', text: 'The references picked, in any format, into a folder there.' }, ko: { title: 'dbcat으로 내보내기', text: '고른 참고문헌을 원하는 형식으로 dbcat 폴더에 넣어요.' } },
+    { en: { title: 'Faster', text: 'A library of thousands opens and scrolls much faster.' }, ko: { title: '더 빠르게', text: '수천 개의 라이브러리도 훨씬 빨리 열리고 스크롤돼요.' } },
+    { en: { title: 'On a phone', text: 'Tap to open, hold to pick, and Back closes what’s open first.' }, ko: { title: '휴대폰에서', text: '탭하면 열리고, 길게 누르면 골라지고, 뒤로 가기는 열린 것부터 닫아요.' } },
+  ] },
+  { version: '2.0.5', date: '2026-12-14', items: [
+    { en: { title: 'Lists on a phone', text: 'A list pulled past its end gives again.' }, ko: { title: '휴대폰의 목록', text: '목록 끝을 넘겨 당겨도 다시 돌아와요.' } },
+  ] },
+  { version: '2.0.4', date: '2026-12-14', items: [
+    { en: { title: 'Newer versions told', text: 'Your server can tell of a newer bibcat.' }, ko: { title: '새 버전 알림', text: '서버가 새 bibcat 버전을 알려 줄 수 있어요.' } },
+  ] },
+  { version: '2.0.3', date: '2026-12-14', items: [
+    { en: { title: 'Cite and Export', text: 'They keep what they show as they close.' }, ko: { title: '인용과 내보내기', text: '닫히는 동안에도 내용이 그대로 보여요.' } },
+  ] },
+  { version: '2.0.2', date: '2026-12-14', items: [
+    { en: { title: 'Shared, in a column', text: 'Shared references are marked in a column of their own, and only while it’s shared.' }, ko: { title: '공유 표시 칸', text: '공유된 참고문헌은 따로 된 칸에 표시되고, 공유 중일 때만 보여요.' } },
+  ] },
+  { version: '2.0.1', date: '2026-12-14', items: [
+    { en: { title: 'PDFs reach your server', text: 'Attached PDFs are sent whenever they can be, and the others in a shared collection can open them.' }, ko: { title: 'PDF가 서버로', text: '첨부한 PDF가 보낼 수 있을 때마다 서버로 가고, 공유 컬렉션의 다른 사람도 열 수 있어요.' } },
+  ] },
+  { version: '2.0.0', date: '2026-12-13', items: [
+    { en: { title: 'One account', text: 'One account for the CSW Studio apps, on your own server: your library in all your browsers.' }, ko: { title: '하나의 계정', text: 'CSW Studio 앱들이 내 서버의 계정 하나를 함께 써요. 라이브러리가 모든 브라우저에서 같아요.' } },
+    { en: { title: 'Shared collections', text: 'Share a collection with other accounts, as a viewer, an editor or a manager.' }, ko: { title: '컬렉션 공유', text: '컬렉션을 다른 계정과 보기, 편집, 관리 권한으로 공유해요.' } },
+    { en: { title: 'Send to an account', text: 'Send references with a note; they arrive in the other’s Mailbox.' }, ko: { title: '다른 계정에 보내기', text: '참고문헌을 메모와 함께 보내면 상대의 우편함에 도착해요.' } },
+    { en: { title: 'pdfcat and bibcat together', text: 'Add from pdfcat, and open in pdfcat, without the extensions.' }, ko: { title: 'pdfcat과 함께', text: '확장 프로그램 없이 pdfcat에서 추가하고 pdfcat으로 열어요.' } },
+    { en: { title: 'Tidy up', text: 'Finds references there twice.' }, ko: { title: '서지 정리', text: '두 번 들어간 참고문헌을 찾아 줘요.' } },
+  ] },
+]

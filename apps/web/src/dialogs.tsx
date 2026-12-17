@@ -92,11 +92,15 @@ export function AddDialog({ open, onClose, onAdded, onShow, onImport, onByHand, 
   )
 }
 
+/** The ways to cite: the styles, and BibTeX, for LaTeX */
+type CiteAs = Style | 'bibtex'
+const CITES: readonly { value: CiteAs; label: string }[] = [...STYLES, { value: 'bibtex', label: 'BibTeX' }]
 /** Copied as a bibliography, in the style last chosen (Ctrl+C), with its formatting where that's kept */
 export async function copyCitation(items: Item[]) {
-  let style: Style = 'apa'
-  try { style = (localStorage.getItem('bibcat:style') as Style | null) ?? 'apa' } catch { /* the first */ }
+  let style: CiteAs = 'apa'
+  try { style = (localStorage.getItem('bibcat:style') as CiteAs | null) ?? 'apa' } catch { /* the first */ }
   try {
+    if (style === 'bibtex') { await navigator.clipboard.writeText(write(items, 'bibtex')); return void toast.success(t('copiedAs', { style: 'BibTeX' })) }
     const made = cite(items, style)
     await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([made.text], { type: 'text/plain' }), 'text/html': new Blob([made.html], { type: 'text/html' }) })])
     toast.success(t('copiedAs', { style: STYLES.find((s) => s.value === style)?.label ?? style }))
@@ -107,7 +111,7 @@ export async function copyCitation(items: Item[]) {
 
 /** As a bibliography in a style, or as cited in the text: copied */
 /** What a dialog shows: as it's given, and, once it's closing (given none), the last it was given, so it fades out as it was, not empty */
-function useHeld<T>(now: T | null): T | null {
+export function useHeld<T>(now: T | null): T | null {
   const last = useRef(now)
   if (now) last.current = now
   return now ?? last.current
@@ -115,15 +119,20 @@ function useHeld<T>(now: T | null): T | null {
 
 export function CiteDialog({ items: given, onClose }: { items: Item[] | null; onClose: () => void }) {
   const items = useHeld(given)
-  const [style, setStyle] = useKept<Style>('style', 'apa')
+  const [style, setStyle] = useKept<CiteAs>('style', 'apa')
   const made = useMemo(() => {
     if (!items?.length) return null
-    try { return { ...cite(items, style), inText: citeInText(items, style) } } catch (e) { console.error(e); return null }
+    try {
+      // (as Export writes it; in the text, LaTeX's \cite of its keys)
+      if (style === 'bibtex') { const text = write(items, 'bibtex').trim(); return { text, html: null, inText: `\\cite{${[...text.matchAll(/^@\w+\{([^,\s]+),/gm)].map((m) => m[1]).join(',')}}` } }
+      return { ...cite(items, style), inText: citeInText(items, style) }
+    } catch (e) { console.error(e); return null }
   }, [items, style])
   async function copy(what: 'list' | 'inText') {
     if (!made) return
     try {
-      if (what === 'list') await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([made.text], { type: 'text/plain' }), 'text/html': new Blob([made.html], { type: 'text/html' }) })])
+      if (what === 'list' && made.html !== null) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([made.text], { type: 'text/plain' }), 'text/html': new Blob([made.html], { type: 'text/html' }) })])
+      else if (what === 'list') await navigator.clipboard.writeText(made.text)
       else await navigator.clipboard.writeText(made.inText)
       toast.success(t('copied'))
     } catch {
@@ -134,9 +143,11 @@ export function CiteDialog({ items: given, onClose }: { items: Item[] | null; on
     <Dialog open={!!given} onOpenChange={(now) => { if (!now) onClose() }}>
       <DialogContent data-cite className="sm:max-w-2xl">
         <DialogHeader><DialogTitle>{t('citeTitle', { n: String(items?.length ?? 0) })}</DialogTitle><DialogDescription className="sr-only">{t('citeTitle', { n: String(items?.length ?? 0) })}</DialogDescription></DialogHeader>
-        <Pills label={t('style')} value={style} onChange={setStyle} options={STYLES} />
-        <div data-bibliography className="bg-card max-h-[50vh] overflow-auto rounded-md border px-4 py-3 text-sm leading-relaxed select-text" dangerouslySetInnerHTML={{ __html: made?.html ?? '' }} />
-        <p className="text-muted-foreground text-sm">{t('inText')}: <span data-in-text className="text-foreground select-text">{made?.inText}</span></p>
+        <Pills label={t('style')} value={style} onChange={setStyle} options={CITES} />
+        {made && made.html === null
+          ? <pre data-bibliography className="bg-card max-h-[50vh] overflow-auto rounded-md border px-4 py-3 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap select-text">{made.text}</pre>
+          : <div data-bibliography className="bg-card max-h-[50vh] overflow-auto rounded-md border px-4 py-3 text-sm leading-relaxed select-text" dangerouslySetInnerHTML={{ __html: made?.html ?? '' }} />}
+        <p className="text-muted-foreground text-sm">{t('inText')}: <span data-in-text className={cn('text-foreground break-words select-text', style === 'bibtex' && 'font-mono text-xs')}>{made?.inText}</span></p>
         <DialogFooter className="gap-2">
           <Button variant="outline" onClick={() => void copy('inText')}><Copy /> {t('copyInText')}</Button>
           <Button onClick={() => void copy('list')}><Copy /> {t('copyList')}</Button>
@@ -154,7 +165,7 @@ export function ExportDialog({ items: given, name, drive: toDrive = false, onClo
   const as = FORMATS.some((f) => f.value === kept) ? kept : 'bibtex'
   function save() {
     if (!given || !items) return
-    const f = FORMATS.find((x) => x.value === as)!, text = write(items, as, libraryStore.get().collections), called = `${name.replace(/[\\/:*?"<>|]/g, '_').slice(0, 150) || 'bibcat'}.${f.ext}`
+    const f = FORMATS.find((x) => x.value === as)!, text = write(items, as, libraryStore.get().collections), called = `${(items.length === 1 ? String(items[0]!.csl.title ?? '') || name : name).replace(/[\\/:*?"<>|]/g, '_').slice(0, 150) || 'bibcat'}.${f.ext}` // (one alone: by its title, not where it was picked)
     if (drive) { onClose(); return void saveToDrive(text, called, f.type) }
     const a = document.createElement('a')
     a.href = URL.createObjectURL(new Blob([text], { type: f.type }))

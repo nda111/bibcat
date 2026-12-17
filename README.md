@@ -73,6 +73,9 @@ file them. **Tidy up** finds references that are in twice and merges them.
 title, authors, year and venue are right. Rest the pointer on one to check it alone. Get the results as a report in
 Word, Excel, PDF, HTML or Markdown.
 
+**Follow.** See what a paper builds on and what followed it, most cited or newest first, go on from one to the next, and add
+those you want. Or see it drawn, by time or by topic; a collection's papers too. Looked up at OpenAlex, only as you open it.
+
 **Cite.** Select references and press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>: the bibliography in a style,
 copied with its formatting, and the in-text citation.
 
@@ -84,8 +87,9 @@ add from pdfcat to bibcat.
 ## Your library
 
 Your library is kept in your browser, and on your CSW Studio server once you've connected one. Something is sent elsewhere only to look
-references up: a DOI or arXiv number you add, the title of a PDF that has no DOI, and, when you check references, the
-title, first author, DOI and arXiv number of those you check. See the [privacy statement](https://bibcat.ghyeok.com/privacy).
+references up: a DOI or arXiv number you add, the title of a PDF that has no DOI, when you check references, the
+title, first author, DOI and arXiv number of those you check, the DOI or title of a paper whose related
+works you open, and the DOIs of a collection you have drawn. See the [privacy statement](https://bibcat.ghyeok.com/privacy).
 
 ## Your own server
 
