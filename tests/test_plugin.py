@@ -4,6 +4,7 @@ synced (/api/bibcat/sync); the PDFs kept as sent (only if they're the file they'
 pages, for a server's own site, once built; and a bibcat-server 0.1's data moved in (corecat's migrate: its accounts and library, and the
 plugin's from_1x: its PDFs, and what the library holds, for the report). Run: uv run python tests/test_plugin.py"""
 import hashlib, json, os, pathlib, sqlite3, tempfile, time
+from concurrent.futures import ThreadPoolExecutor
 for flag in ('CORECAT_NO_UPDATES', 'CORECAT_NO_DIALOG', 'CORECAT_NO_TAILSCALE', 'CORECAT_NO_MDNS'): os.environ.setdefault(flag, '1')
 from fastapi.testclient import TestClient
 from corecat import auth, config as C, migrate as M
@@ -174,8 +175,8 @@ st = again.app.state.core.store; drive = Who(again.app.state.core.db.one('select
 st.pick(Who(drive.user, 'pdfcat', picks=True), mine['id'], 'write'); v2 = own + b' v2'; st.ingest(uid, 'pdfcat', v2, 'mine.pdf', type='application/pdf', replace=mine['id'])
 assert settle()['files'][mine['id']]['hash'] == hashlib.sha256(v2).hexdigest()
 # in the trash: said, and brought back by bibcat; deleted for good: said till the library has let go of it
-st.trash(drive, mine['id']); assert settle()['files'][mine['id']]['state'] == 'trash' and uses()[(mine['id'], 'm1')][1] == 'trash'
-assert again.post(f"/api/bibcat/store/{mine['id']}/restore").status_code == 200 and settle()['files'][mine['id']]['state'] == 'ok'
+st.trash(drive, mine['id']); got = settle()['files'][mine['id']]; assert got['state'] == 'trash' and got['goes'] == st.goes(st.node(mine['id'])) and abs(got['goes'] - time.time() - 30 * 86400) < 60 and uses()[(mine['id'], 'm1')][1] == 'trash'
+assert again.post(f"/api/bibcat/store/{mine['id']}/restore").status_code == 200 and settle()['files'][mine['id']]['state'] == 'ok' and 'goes' not in settle()['files'][mine['id']]
 st.trash(drive, mine['id']); st.purge(uid, mine['id']); assert settle()['files'][mine['id']] == {'node': mine['id'], 'state': 'gone'} and uses()[(mine['id'], 'm1')][1] == 'gone'
 push(again, item('m1', 'Mine, renamed', [])); settle(); assert uses() == {(one_id, 'r1'): ('One', 'ok')}, uses()
 # taken off: no longer used, the file where it was
@@ -209,4 +210,60 @@ name, where = plugin.named(plugin.titled(c.app.state.core, 1), sh); assert (name
 got = settle(d); assert got['files'][ids[ha]]['node'] == twin['id'] and got['files'][ids[hb]]['node'] == ids[hb], got
 con = sqlite3.connect(dev / 'corecat.db'); assert dict(con.execute('select sha256, node from bibcat_moved')) == {ha: twin['id'], hb: ids[hb]}
 assert con.execute("select count(*) from store_nodes where space = 'apps/bibcat' and kind = 'file'").fetchone()[0] == 0 and con.execute("select count(*) from store_nodes where kind = 'file'").fetchone()[0] == 2
+
+# what's given back is a PDF to read or download, whatever was sent and whatever it was said to be: never a page at the server's own address
+q = TestClient(create_app(C.load(tempfile.mkdtemp())), follow_redirects=False, client=('127.0.0.1', 50010)); q.post('/api/core/setup', json={'username': 'boss', 'password': PASSWORD})
+core = q.app.state.core; store = core.store; folder = plugin.files_of(core, 1); sha = lambda b: hashlib.sha256(b).hexdigest()
+page = b'<!doctype html><script>fetch("/api/core/admin/info")</script>'; p = sha(page)
+for said in ('text/html', 'Text/html', 'x/y, text/html', 'text/xml', 'image/svg+xml'):
+    assert q.put(f'/api/bibcat/files/{p}', content=page, headers={'content-type': said}).status_code == 200
+    for both in (True, False):  # (the copy kept the 2.0 way; and, without it, the storage's)
+        assert (folder / p).is_file() == both; r = q.get(f'/api/bibcat/files/{p}'); hd = r.headers
+        assert r.content == page and hd['content-type'] == 'application/pdf' and hd['content-disposition'].startswith('attachment') and hd['x-content-type-options'] == 'nosniff' and 'sandbox' in hd['content-security-policy'] and 'immutable' in hd['cache-control'], (said, dict(hd))
+        if both: (folder / p).unlink()
+# no room: refused before a byte is kept, its length said or not; and not listed as kept
+MB = 1 << 20
+def quota(n): core.db.run('update users set store_quota = ? where id = 1', n)
+def here(): return sum(f.stat().st_size for f in folder.iterdir())
+def send(b, chunked=False): return q.put(f'/api/bibcat/files/{sha(b)}', content=iter([b[i:i + 65536] for i in range(0, len(b), 65536)]) if chunked else b)
+def kept(b): return sha(b) in [f['hash'] for f in q.get('/api/bibcat/files').json()['files']]
+quota(store.used(1) + 3 * MB); big = os.urandom(4 * MB)
+for chunked in (False, True): r = send(big, chunked); assert r.status_code == 507 and r.json()['detail'] and not here() and not kept(big), (r.status_code, r.text, here())
+# (one within the quota isn't counted twice for being in the storage and kept the 2.0 way: more than half of it can be used)
+one, two = os.urandom(2 * MB), os.urandom(MB // 2); assert send(one, True).status_code == 200 and send(two).status_code == 200 and here() == 2 * MB + MB // 2
+assert send(os.urandom(MB)).status_code == 507
+# (but one only in the 2.0 folder, not in the storage yet, is counted)
+quota(store.used(1) + 2 * MB); left = os.urandom(MB + MB // 2); (folder / sha(left)).write_bytes(left); assert send(os.urandom(MB)).status_code == 507; (folder / sha(left)).unlink()
+# (several at once don't each take the same room; the same one at once is one)
+quota(store.used(1) + 3 * MB); six = [os.urandom(MB) for _ in range(6)]
+with ThreadPoolExecutor(6) as pool: codes = list(pool.map(lambda b: send(b).status_code, six))
+assert set(codes) == {200, 507} and codes.count(200) <= 3 and not list(folder.glob('*.part')) and not store._holding, (codes, store._holding)
+quota(-1); same = os.urandom(MB)
+with ThreadPoolExecutor(4) as pool: assert set(pool.map(lambda _: send(same).status_code, range(4))) == {200}
+assert core.db.one("select count(*) n from store_nodes n join store_objects o on o.id = n.object where o.sha256 = ?", sha(same))['n'] == 1
+# the storage not taking it: not kept the 2.0 way either, so the page doesn't think it's there, and sends it again
+from corecat.storage.store import StoreError
+def full(*a, **k): raise StoreError(507, 'the server is low on disk space')
+Store.ingest = full; late = os.urandom(MB); r = send(late); Store.ingest = real
+assert r.status_code == 507 and not (folder / sha(late)).exists() and not kept(late), r.status_code; assert send(late).status_code == 200 and kept(late)
+# (the disk nearly full: refused, whatever the quota)
+floor = store.setting('store_floor'); core.db.set_setting('store_floor', str(1 << 60)); assert send(b'%PDF-1.7 no room').status_code == 507; core.db.set_setting('store_floor', str(floor)); assert send(b'%PDF-1.7 no room').status_code == 200
+# the disk nearly full as a 2.0 server's PDFs are to be moved in: none is, each read from where it was; an hour later nothing, a day later on
+low = pathlib.Path(tempfile.mkdtemp()); w = TestClient(create_app(C.load(str(low))), follow_redirects=False, client=('127.0.0.1', 50011)); w.post('/api/core/setup', json={'username': 'boss', 'password': PASSWORD})
+core = w.app.state.core; floor = core.store.setting('store_floor'); folder = plugin.files_of(core, 1); folder.mkdir(parents=True)
+old = [os.urandom(MB) for _ in range(3)]
+for b in old: (folder / sha(b)).write_bytes(b)
+moved_in = lambda: core.db.one('select count(*) n from bibcat_moved')['n']
+core.db.set_setting('store_floor', str(1 << 60))
+w = TestClient(create_app(C.load(str(low))), follow_redirects=False, client=('127.0.0.1', 50012)); w.post('/api/core/login', json={'username': 'boss', 'password': PASSWORD}).raise_for_status(); core = w.app.state.core
+until(lambda: plugin._stopped, bool); assert moved_in() == 0 and w.get('/api/bibcat/store/recent').status_code == 200
+assert all(w.get(f'/api/bibcat/files/{sha(b)}').content == b for b in old) and {f['hash'] for f in w.get('/api/bibcat/files').json()['files']} == {sha(b) for b in old}
+assert w.put(f'/api/bibcat/files/{sha(old[0])}', content=old[0]).status_code == 200  # (there already: no trouble)
+core.db.set_setting('store_floor', str(floor)); plugin.go_on(); time.sleep(1); assert moved_in() == 0
+plugin._stopped -= plugin.AGAIN; plugin.go_on(); until(moved_in, lambda n: n == 3); until(lambda: plugin._stopped, lambda x: x is None)
+assert all((folder / sha(b)).is_file() and w.get(f'/api/bibcat/files/{sha(b)}').content == b for b in old)
+# (or at the next start)
+(folder / sha(late)).write_bytes(late); core.db.set_setting('store_floor', str(1 << 60)); go = lambda port: TestClient(create_app(C.load(str(low))), follow_redirects=False, client=('127.0.0.1', port))
+go(50013); until(lambda: plugin._stopped, bool); assert moved_in() == 3
+core.db.set_setting('store_floor', str(floor)); go(50014); until(moved_in, lambda n: n == 4)
 print('all passed')

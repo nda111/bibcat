@@ -46,6 +46,8 @@ export type Item = {
   checked?: CheckedHere
   /** in a shared collection's bundle: that share's id (shares.ts); none: the account's own */
   share?: string
+  /** (in this browser only) not taken in: see Library.refused */
+  refused?: boolean
 }
 export type Collection = {
   id: string; name: string; parent: string | null; added: number; /** its place among those beside it: lower first (none: by name, after those with one) */ rank?: number
@@ -54,8 +56,10 @@ export type Collection = {
   /** (the account's own data only) where a shared collection goes, its share's data not here yet: kept apart (Library.stubs), never shown */
   stub?: boolean
 }
-/** `stubs`: shared collections whose share's data isn't here yet, where they go (shares.ts); not shown */
-export type Library = { items: Map<string, Item>; collections: Map<string, Collection>; stubs: Map<string, Collection> }
+/** `stubs`: shared collections whose share's data isn't here yet, where they go (shares.ts); not shown.
+ *  `refused`: references in a collection someone else shares whose id isn't one (isId); not shown nor used, but kept, as a whole copy of
+ *  the share's data this browser sends has to have them (else they'd be gone for everyone in it) */
+export type Library = { items: Map<string, Item>; collections: Map<string, Collection>; stubs: Map<string, Collection>; refused: Map<string, Item> }
 /** One change: a whole one put, or (null) taken away */
 export type Change = { kind: 'item'; id: string; value: Item | null } | { kind: 'collection'; id: string; value: Collection | null }
 
@@ -93,7 +97,7 @@ async function all<T>(store: Store) {
 }
 
 // ---- what's there now, for the page (and who's told when it changes)
-let now: Library = { items: new Map(), collections: new Map(), stubs: new Map() }
+let now: Library = { items: new Map(), collections: new Map(), stubs: new Map(), refused: new Map() }
 let ready = false
 const listeners = new Set<() => void>()
 const tell = () => listeners.forEach((l) => l())
@@ -101,15 +105,23 @@ export const libraryStore = { get: () => now, subscribe: (l: () => void) => { li
 export const useLibrary = () => useSyncExternalStore(libraryStore.subscribe, libraryStore.get)
 export const isReady = () => ready
 
+/** An id there's nothing wrong with. (bibcat's own are UUIDs; one's own references are kept whatever theirs are. This is asked only of
+ *  what's in a collection someone else shares: see Library.refused) */
+// eslint-disable-next-line no-control-regex
+export const isId = (id: unknown): id is string => typeof id === 'string' && /^[^\s<>"'`&\x00-\x1f]{1,200}$/.test(id)
+/** A web address a link may go to; none for any other kind (javascript:...) */
+export const webLink = (url: unknown) => (typeof url === 'string' && /^https?:\/\//i.test(url.trim()) ? url.trim() : undefined)
+
 /** Takes up what's kept */
 export async function load() {
   try {
     const [items, collections] = await Promise.all([all<Item>('items'), all<Collection>('collections')])
     // (what was made meanwhile, before this came: kept, over what was kept)
     now = {
-      items: new Map([...items.map((i) => [i.id, i] as const), ...now.items]),
+      items: new Map([...items.filter((i) => !i.refused).map((i) => [i.id, i] as const), ...now.items]),
       collections: new Map([...collections.filter((c) => !c.stub).map((c) => [c.id, c] as const), ...now.collections]),
       stubs: new Map([...collections.filter((c) => c.stub).map((c) => [c.id, c] as const), ...now.stubs]),
+      refused: new Map([...items.filter((i) => i.refused).map((i) => [i.id, i] as const), ...now.refused]),
     }
   } catch (e) {
     console.error(e) // (a browser that keeps nothing, as a private window may: for this visit only)
@@ -185,15 +197,15 @@ export function apply(changes: Change[], from?: From, how?: { catchingUp: boolea
   if (!from) record(changes)
   if (from === 'final') forget(changes)
   const before = changes.map((c) => ((c.kind === 'item' ? now.items : c.value?.stub ? now.stubs : now.collections) as Map<string, Item | Collection>).get(c.id) ?? (c.kind === 'collection' ? now.stubs.get(c.id) : undefined) ?? null)
-  const items = new Map(now.items), collections = new Map(now.collections), stubs = new Map(now.stubs)
+  const items = new Map(now.items), collections = new Map(now.collections), stubs = new Map(now.stubs), refused = new Map(now.refused)
   for (const c of changes) {
-    if (c.kind === 'item') { if (c.value) items.set(c.id, c.value); else items.delete(c.id); continue }
+    if (c.kind === 'item') { const [to, not] = c.value?.refused ? [refused, items] : [items, refused]; not.delete(c.id); if (c.value) to.set(c.id, c.value); else to.delete(c.id); continue }
     if (c.value?.stub) { stubs.set(c.id, c.value); collections.delete(c.id); continue }
     stubs.delete(c.id)
     if (c.value) collections.set(c.id, c.value)
     else collections.delete(c.id)
   }
-  now = { items, collections, stubs }
+  now = { items, collections, stubs, refused }
   tell()
   void write(['items', 'collections'], (tx) => {
     for (const c of changes) {
@@ -222,7 +234,7 @@ export function replace(items: Item[], collections: Collection[]) {
 export async function clearHere() {
   undos.length = 0; redos.length = 0; stepsChanged()
   fresh.clear()
-  now = { items: new Map(), collections: new Map(), stubs: new Map() }
+  now = { items: new Map(), collections: new Map(), stubs: new Map(), refused: new Map() }
   tell()
   await write(['items', 'collections', 'files'], (tx) => { for (const s of ['items', 'collections', 'files'] as const) tx.objectStore(s).clear() })
 }

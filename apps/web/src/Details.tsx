@@ -8,10 +8,10 @@ import { Check, ExternalLink, File, FileText, FolderPlus, HardDrive, Paperclip, 
 import { AnimatePresence, motion, useIsPresent } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { t, type TextKey } from './i18n'
-import { changeItems, restore, trash, useLibrary, type Attachment, type Csl, type Item, type Name } from './library'
+import { currentLang, t, type TextKey } from './i18n'
+import { changeItems, restore, trash, useLibrary, webLink, type Attachment, type Csl, type Item, type Name } from './library'
 import { attach, attachFromDrive, bringBack, detach } from './drive'
-import { fileFor, files, stateOf, useDrive, useDriveSeen } from './sync'
+import { fileFor, files, stateOf, useDrive, useDriveSeen, useStorage } from './sync'
 import { useConn } from './hub'
 
 /** The kinds of reference there are to choose from (CSL's, the ones most often met) */
@@ -34,11 +34,14 @@ const names = (text: string): Name[] => text.split('\n').map((l) => l.trim()).fi
   return parts.length > 1 ? { given: parts.slice(0, -1).join(' '), family: parts.at(-1) } : { literal: l }
 })
 
+// (shown by the browser as they are; any other kind is downloaded: opened, a page (HTML, SVG) would be one at bibcat's own address)
+const SHOWN = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif', 'text/plain'])
 /** Opens an attached file: kept here, or fetched from the server */
 export async function openFile(a: Attachment) {
   const blob = await fileFor(a)
   if (!blob) return void toast.error(t('fileMissing', { name: a.name }))
-  const url = URL.createObjectURL(blob.type ? blob : new Blob([blob], { type: /\.pdf$/i.test(a.name) ? 'application/pdf' : 'application/octet-stream' }))
+  const said = blob.type.split(';')[0]!.trim().toLowerCase(), type = /\.pdf$/i.test(a.name) ? 'application/pdf' : SHOWN.has(said) ? said : 'application/octet-stream'
+  const url = URL.createObjectURL(new Blob([blob], { type }))
   window.open(url, '_blank', 'noopener')
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
@@ -49,6 +52,19 @@ const rowOf = (item: string, f: Attachment) => {
   const known = [f.node, f.hash].filter((x): x is string => !!x).map((x) => `${item} ${x}`), key = known.map((x) => rows.get(x)).find((x) => x !== undefined) ?? ++rowsMade
   for (const x of known) rows.set(x, key)
   return key
+}
+
+/** The days until then, as a person counts them by their clock: 0 is today (or past: at the server's next tidying) */
+const daysTo = (seconds: number) => { const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5; return Math.max(0, day(new Date(seconds * 1000)) - day(new Date())) }
+/** What's said of one's own file in the trash, with when it's deleted for good, if the server says */
+function InTrash({ goes }: { goes?: number }) {
+  if (!goes) return <span data-said className="text-muted-foreground text-xs break-keep">{t('fileTrashed')}</span>
+  const days = daysTo(goes), date = new Date(goes * 1000).toLocaleDateString(currentLang(), { dateStyle: 'long' })
+  return (
+    <span data-said className="text-muted-foreground text-xs break-keep" title={t('fileGoesOn', { date })}>
+      {t('fileInTrash')} · <span data-goes={days} className={cn('whitespace-nowrap', days <= 3 && 'text-amber-700 dark:text-amber-300')}>{days ? t(days === 1 ? 'fileGoesTomorrow' : 'fileGoesIn', { n: String(days) }) : t('fileGoesToday')}</span>
+    </span>
+  )
 }
 
 /** One attached, as its file is now: where it is in the person's files; in the trash, that's said, with Restore (another member's, in a shared
@@ -64,11 +80,12 @@ function AttachmentRow({ item, f }: { item: Item; f: Attachment }) {
   }, [mine, f.node, f.hash, item.share, seen, asked])
   return (
     <div data-attachment data-trashed={trashed || undefined} onPointerEnter={mine || !item.share ? undefined : () => setAsked((n) => n + 1) /* (another's: this account isn't told as it changes, so it's asked as it's about to be opened) */} className="group flex items-center gap-2 py-0.5 text-sm">
-      <button type="button" disabled={trashed} className="enabled:hover:text-primary flex min-w-0 flex-1 items-center gap-2 text-left transition-[color,opacity] disabled:opacity-60" aria-label={f.name} title={path ? `${path} / ${f.name}` : f.name} onClick={() => void openFile(f)}>
-        {pdf ? <FileText className="text-primary size-4 shrink-0" /> : <File className="text-primary size-4 shrink-0" />}
+      <button type="button" disabled={trashed} className="group/open enabled:hover:text-primary flex min-w-0 flex-1 items-center gap-2 text-left transition-colors" aria-label={f.name} title={path ? `${path} / ${f.name}` : f.name} onClick={() => void openFile(f)}>
+        {/* (in the trash: these two dimmed, and not what's said under them, which is to be read) */}
+        {pdf ? <FileText className="text-primary size-4 shrink-0 transition-opacity group-disabled/open:opacity-60" /> : <File className="text-primary size-4 shrink-0 transition-opacity group-disabled/open:opacity-60" />}
         <span className="flex min-w-0 flex-col">
-          <span className="truncate">{f.name}</span>
-          {trashed ? <span data-said className="text-muted-foreground text-xs break-keep">{t(mine ? 'fileTrashed' : 'fileTrashedTheirs')}</span> : path && <span data-path className="text-muted-foreground truncate text-xs">{path}</span>}
+          <span className="truncate transition-opacity group-disabled/open:opacity-60">{f.name}</span>
+          {trashed ? mine ? <InTrash goes={drive.get(f.node!)!.goes} /> : <span data-said className="text-muted-foreground text-xs break-keep">{t('fileTrashedTheirs')}</span> : path && <span data-path className="text-muted-foreground truncate text-xs">{path}</span>}
         </span>
       </button>
       {trashed && mine && <Button variant="outline" size="xs" data-restore onClick={() => void bringBack(f)}><RotateCcw /> {t('restore')}</Button>}
@@ -173,7 +190,7 @@ export function DetailsWidth({ onWidth }: { onWidth: (px: number) => void }) {
 /** One reference, all of it, to be changed: committed as it's written. Saved (Ctrl+Enter), it's closed (`onClose`); that's offered once
  * something's changed. */
 export function Details({ item, onCite, onClose }: { item: Item; onCite: () => void; onClose: () => void }) {
-  const conn = useConn(), online = !!conn.hub.server && !!conn.hub.user
+  const conn = useConn(), stored = useStorage(), online = !!conn.hub.server && !!conn.hub.user && !!stored
   const library = useLibrary(), picker = useRef<HTMLInputElement>(null), box = useRef<HTMLDivElement>(null)
   // (as it was when it was opened: changed since, or being written now, there's something to save)
   const [opened, setOpened] = useState({ id: item.id, modified: item.modified }), [typing, setTyping] = useState(false)
@@ -211,7 +228,7 @@ export function Details({ item, onCite, onClose }: { item: Item; onCite: () => v
           )}
         </AnimatePresence>
         {field('title', t('colTitle'), text('title'), (v) => set({ title: v }), { className: '[&_input]:text-base [&_input]:font-semibold' })}
-        <Buttons onCite={onCite} doi={item.csl.DOI} link={item.csl.URL} trashed={!!item.trashed} onTrash={() => { trash([item.id]); onClose() }} dirty={dirty} onSave={save} />
+        <Buttons onCite={onCite} doi={item.csl.DOI} link={webLink(item.csl.URL)} trashed={!!item.trashed} onTrash={() => { trash([item.id]); onClose() }} dirty={dirty} onSave={save} />
         <label className="flex flex-col gap-1">
           <span className="text-muted-foreground text-xs">{t('type')}</span>
           <Select

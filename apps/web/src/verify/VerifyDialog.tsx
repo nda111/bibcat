@@ -15,7 +15,7 @@ import { useEffect, useState, type ComponentType } from 'react'
 import { toast } from 'sonner'
 import { currentLang, LANGS, t, type Lang } from '../i18n'
 import { DocxIcon, HtmlIcon, MarkdownIcon, XlsxIcon } from '../icons'
-import { authorsOf as namesOf, changeItems, checkKey, setChecked, useLibrary, type Item } from '../library'
+import { authorsOf as namesOf, changeItems, checkKey, setChecked, useLibrary, webLink, type Item } from '../library'
 import { VERDICTS, type Checked, type Verdict } from './check'
 import { authorsOf, outIn, type Found } from './compare'
 import { SOURCES } from './lookup'
@@ -201,8 +201,8 @@ function Result({ item, result: r, own, state, onOwn, onShow, onUse }: { item: I
           {found && !r.differences.length && <p className="text-muted-foreground text-xs break-words">{[found.title, outIn(found)].filter(Boolean).join(' · ')}</p>}
           <div className="text-muted-foreground -ml-2 flex flex-wrap items-center gap-x-1 gap-y-1 text-xs">
             <Button size="xs" variant="ghost" onClick={onShow}><ListFilter /> {t('refShowIt')}</Button>
-            {found?.url && <Button size="xs" variant="ghost" title={found.url} onClick={() => window.open(found.url, '_blank', 'noopener,noreferrer')}><ExternalLink /> {found.doi ? 'DOI' : SOURCES[found.source].name}</Button>}
-            {!found && item.csl.URL && <Button size="xs" variant="ghost" title={item.csl.URL} onClick={() => window.open(item.csl.URL, '_blank', 'noopener,noreferrer')}><ExternalLink /> {t('refOpenUrl')}</Button>}
+            {found && webLink(found.url) && <Button size="xs" variant="ghost" title={found.url} onClick={() => window.open(webLink(found.url), '_blank', 'noopener,noreferrer')}><ExternalLink /> {found.doi ? 'DOI' : SOURCES[found.source].name}</Button>}
+            {!found && webLink(item.csl.URL) && <Button size="xs" variant="ghost" title={item.csl.URL} onClick={() => window.open(webLink(item.csl.URL), '_blank', 'noopener,noreferrer')}><ExternalLink /> {t('refOpenUrl')}</Button>}
             {found && r.differences.length > 0 && <Button size="xs" variant="ghost" className="text-primary" onClick={onUse}><Wand2 /> {t('refUseFound')}</Button>}
             {r.verdict === 'confirmed' && !r.differences.length && own === undefined && <Check className="text-primary ml-1 size-3.5" />}
             <span className="ml-auto">{own && <span data-by-hand className="text-foreground mr-2 font-medium">{t('refByHand')}</span>}{r.asked.map((a) => `${SOURCES[a.source].name} ${t(`refAnswer_${a.answer}`)}`).join(' · ')}</span>

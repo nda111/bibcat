@@ -34,8 +34,8 @@ It's free, there's no account, and your library stays in your browser. Connected
 the same in all your browsers instead.
 
 It's one of the CSW Studio family: [tabcat](https://github.com/nda111/tabcat) keeps your tabs,
-[pdfcat](https://github.com/nda111/pdfcat) reads and edits PDFs (and opens bibcat's), and [hubcat](https://hubcat.ghyeok.com) is
-the server they share.
+[pdfcat](https://github.com/nda111/pdfcat) reads and edits PDFs (and opens bibcat's), [dbcat](https://github.com/nda111/dbcat) has
+your files, and [hubcat](https://hubcat.ghyeok.com) is the server they share.
 
 ## Getting started
 
@@ -94,6 +94,9 @@ sidebar to connect. What that adds:
 
 - **The same library in every browser.** References, collections, tags, notes and PDFs are kept on the server and synced, and
   what you change offline is sent when you're back. Account says if any PDFs are still to be sent.
+- **PDFs among your own files.** What you attach is in My files on the server, where dbcat shows it: rename or move it there, and the
+  reference follows. Attach one that's there already, or export references into a folder there. (From hubcat 1.5.0. On an older
+  server, bibcat keeps PDFs by itself.)
 - **Shared collections.** Share a collection with other accounts on the server, to read or to edit; what one changes, the others
   have. Its references and their PDFs go with it.
 - **References sent as mail.** Send references to another account: they arrive in its mailbox, to add or not.
@@ -114,6 +117,7 @@ export PATH=$PWD/.venv/bin:$PATH
 npm install && npm run dev               # http://localhost:5174
 npm run build && npm run build:test -w @bibcat/extension
 python tests/run.py                      # the tests (the browser's, the hub's and the plugin's)
+                                         # (pdfcat and before need more, or skip themselves: see each one's top)
 ```
 
 One version for all of it, in the root `package.json`. Releases: set it, write its section of `CHANGELOG.md`, run the tests,

@@ -3,39 +3,54 @@
 What changed in each release of bibcat. The web app, the extension and the server plugin have one version together. The full notes,
 with how to install and update, are on [GitHub Releases](https://github.com/nda111/bibcat/releases).
 
-## 2.1.0 (not yet released)
+## 2.1.0 (2026-12-17)
+
+Attached PDFs become your own files on your server, which dbcat, the new files app, shows; and bibcat is easier to use on a phone.
+What's about dbcat needs a server on hubcat 1.5.0 or later. On an older one, PDFs go on being kept as in 2.0, and nothing has to be
+done before updating it.
 
 **New**
 
-- Attached files are your own files on your server, in My files, where dbcat shows them, and a reference points at them. Renamed or
-  moved there, or saved anew from another app, the reference follows. Those attached before are put there as the server first starts
-  (the same file there already is that one); the old copies stay where they were.
+- On your server, attached files are your own files, in My files, where dbcat shows them, and a reference points at them. Renamed or
+  moved there, or saved anew from pdfcat, the reference follows. One in the trash is said to be, with the days until it's deleted
+  for good, and Restore.
 - Attaching asks where to keep the file (AppData/bibcat/PDFs to begin with). "From dbcat" attaches one that's there already.
-- A file in the trash is said to be, with Restore. Taken off a reference, a file stays in dbcat; used nowhere else, it can go to the
-  trash there too. In a shared collection, the others read its PDFs only in bibcat.
-- "Export to dbcat" in the list's menu: the references picked, as BibTeX or RIS, into a folder there.
+- Taken off a reference, a file stays in My files. Used nowhere else, it can go to the trash there too.
+- "Export to dbcat" in the list's menu: the references picked, in any format "Export" has, into a folder there.
 
 **Changed**
 
-- The sidebar is every CSW Studio app's: the same head, rows and foot.
-- Drawing a box over the list to pick several draws just that box, and nothing else moves until it's let go: the details open or close
-  once then, not each time the pointer passes over one. Escape leaves what was picked as it was.
-- The list's rows take on their colour smoothly as they're hovered and picked.
-- A library of thousands opens and scrolls as quickly as a small one: what's in a row is in the page only near sight. The browser's own find
-  (Ctrl+F in its menu) sees only those; bibcat's search looks through all of them.
-- On a phone, a finger does what it does in dbcat: a tap opens a reference, holding one picks it, and each tap then picks one more or one
-  less, with a bar for citing them, putting them in a collection or in the trash. Each row has a button for its menu, "Select" starts
-  picking without holding, and a finger moving over the list only scrolls it. Undo and Redo are under More there.
-- On a touch screen of any width, Back closes what's open or picked, the latest first, and leaves the collections gone into one by one,
-  before it leaves bibcat. A dialog opens without the keyboard.
+- A library of thousands opens and scrolls much faster, and takes much less memory.
+- On a phone, a tap opens a reference. Holding one picks it, and each tap then picks one more or one less, with a bar for citing them,
+  putting them in a collection or in the trash. Each row has a button for its menu, "Select" starts picking without holding, and a
+  finger moving over the list only scrolls it. Undo and Redo are under More there.
+- On a touch screen, Back closes what's open or picked, the latest first, before it leaves bibcat. A dialog opens without the keyboard.
+- Drawing a box over the list picks just what's in the box, and the details wait till it's let go. Escape leaves what was picked as it was.
+- The sidebar is the same as every CSW Studio app's.
+- Account says "synced" only once your PDFs are on the server too.
 
 **Fixed**
 
-- The arrow keys no longer bounce the whole list, but at its ends.
-- A PDF attached but not yet on your server is no longer lost as you sign out or switch accounts: it's kept for that account alone, and
-  sent once it's signed in here again.
-- Shared collections no longer vanish from a browser as its account is switched in another tab and back, nor is the server asked about
-  them over and over meanwhile. A browser that lost them has them back as bibcat opens.
+- A PDF attached but not yet on your server is no longer lost as you sign out or switch accounts: it's kept in that browser for that
+  account alone, and sent once it's signed in there again.
+- Shared collections no longer vanish from a browser as its account is switched in another tab and back. A browser that lost them has
+  them back as bibcat opens.
+- The arrow keys no longer bounce the whole list.
+- Someone who may edit a shared collection could put HTML of their own into the citation window of the others in it, and into what they
+  copied from there. Only a citation's own formatting gets there now.
+- What others write into a shared collection is held to more besides. A link opens only a web page, an attached page (HTML, SVG) is
+  downloaded and not opened, and a reference that isn't written as one is left out, and said to be.
+- With your space or the server's disk full, a PDF is no longer sent on regardless: it stays in your browser, and is sent once there's room.
+
+**Good to know**
+
+- As a server is updated, the PDFs attached before are put in My files, each named by its reference's title, and bibcat shows that name
+  from then on. The old copies stay where they were, so those PDFs take room twice on its disk. With too little room left, the rest
+  are read from where they were, and it's tried again each day.
+- A server updated can't simply go back: its database is changed as it first starts. hubcat's notes say how to return to the copy made
+  just before; what was added since isn't in it.
+- In a shared collection, the others read its PDFs only in bibcat. If the owner puts one in the trash, they can't read it any more.
+- The browser's own find (Ctrl+F in its menu) sees only the part of a long list near the screen. bibcat's search looks through all of it.
 
 ## 2.0.5 (2026-12-14)
 

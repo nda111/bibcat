@@ -181,8 +181,24 @@ try:
         newer = pdf + b'\n% annotated'; in_drive(newer, replace=node)
         until(state, lambda s: any(f.get('hash') == hashlib.sha256(newer).hexdigest() and f.get('node') == node for i in s[0].values() for f in i.get('files', [])))
         boss.delete(D).raise_for_status(); row = a.details.locator('[data-attachment]')
-        expect(row).to_have_attribute('data-trashed', 'true', timeout=15_000); expect(row.locator('[data-said]')).to_have_text('파일이 휴지통에 있음')
+        expect(row).to_have_attribute('data-trashed', 'true', timeout=15_000); expect(row.locator('[data-said]')).to_have_text('휴지통에 있음 · 30일 남음')
         expect(row.get_by_role('button', name='Attention, renamed.pdf', exact=True)).to_be_disabled(); a.shot('hub-trashed')
+        # (how long it's kept still, as the server says: many days, few, the last; one that doesn't say)
+        goes = [None]
+        def said(r):
+            got = r.fetch(); now = got.json()
+            for f in now['files'].values():
+                if f['state'] == 'trash':
+                    assert abs(f.pop('goes') - time.time() - 30 * 86400) < 120
+                    if goes[0]: f['goes'] = goes[0]
+            r.fulfill(response=got, json=now)
+        a.page.route('**/api/bibcat/files/settle', said)
+        noon = time.mktime((*time.localtime()[:3], 12, 0, 0, 0, 0, -1))
+        for at, words, few in ((noon + 12 * 86400, '휴지통에 있음 · 12일 남음', False), (noon + 4 * 86400, '휴지통에 있음 · 4일 남음', False), (noon + 3 * 86400, '휴지통에 있음 · 3일 남음', True), (time.time(), '휴지통에 있음 · 오늘 삭제', True), (time.time() - 86400, '휴지통에 있음 · 오늘 삭제', True), (None, '파일이 휴지통에 있음', False)):
+            goes[0] = at; a.page.reload(); a.items.filter(has_text='Attention').first.click(); expect(row.locator('[data-said]')).to_have_text(words, timeout=15_000); expect(row.locator('[data-restore]')).to_be_visible()
+            if at: assert ('amber' in row.locator('[data-goes]').get_attribute('class')) == few and str(time.localtime(at).tm_year) in row.locator('[data-said]').get_attribute('title'), words
+            a.shot(f'hub-goes-{words[-5:].strip()}')
+        a.page.unroute('**/api/bibcat/files/settle')
         row.locator('[data-restore]').click(); expect(row.locator('[data-said]')).to_have_count(0, timeout=15_000); assert not boss.get(D).json()['in_trash']
         # one from dbcat: picked there, not copied; taken off, it stays there, and goes to the trash there only as that's said
         mine = b'%PDF-1.4\n% my own\n%%EOF'; own = in_drive(mine, 'My own.pdf')
@@ -206,10 +222,27 @@ try:
         row = a.details.locator('[data-attachment]'); expect(row).to_have_attribute('data-trashed', 'true', timeout=15_000); expect(a.items.filter(has_text='BERT')).to_have_count(1)
         row.locator('[data-restore]').click(); expect(row.locator('[data-said]')).to_have_count(0, timeout=15_000); assert not boss.get(f"/api/dbcat/store/{third['id']}").json()['in_trash']
         boss.delete(f"/api/dbcat/store/{third['id']}").raise_for_status(); boss.delete(f"/api/dbcat/store/{third['id']}/forever").raise_for_status(); expect(a.details.locator('[data-attachment]')).to_have_count(0, timeout=15_000)
-        # the references picked, written to a file there
-        a.items.filter(has_text='BERT').click(button='right'); a.page.get_by_role('menuitem', name='dbcat에 내보내기…').click()
-        out = a.page.locator('[data-export]'); expect(out.get_by_role('radio')).to_have_text(['BibTeX', 'RIS']); out.get_by_role('radio', name='RIS').click(); out.locator('[data-save]').click()
-        here(a); until(lambda: [n['name'] for n in boss.get('/api/dbcat/store').json()['nodes']], lambda n: any(x.startswith('BERT') and x.endswith('.ris') for x in n))
+        # the references picked, written to a file there: in each format the plain export has, the same to the byte
+        # (the window opens where bibcat last saved: here, where the PDFs are)
+        def there(*path):
+            nodes = boss.get('/api/dbcat/store').json()['nodes']
+            for name in path: nodes = boss.get('/api/dbcat/store', params={'folder': next(n['id'] for n in nodes if n['name'] == name), 'limit': 2000}).json()['nodes']
+            return {n['name']: n['id'] for n in nodes}
+        out = a.page.locator('[data-export]'); count = a.items.count(); assert count > 1
+        def export(to, kind):
+            a.page.keyboard.press('Control+a'); a.items.first.click(button='right'); a.page.get_by_role('menuitem', name=re.compile(f'^{to}')).click()
+            expect(out.get_by_role('radio')).to_have_text(['bibcat', 'BibTeX', 'RIS', 'EndNote', 'CSL-JSON']); out.get_by_role('radio', name=kind, exact=True).click()
+        a.items.first.click()
+        for kind, ending in (('bibcat', '.bibcat.json'), ('BibTeX', '.bib'), ('RIS', '.ris'), ('EndNote', '.enw'), ('CSL-JSON', '.json')):
+            export('내보내기…', kind)
+            with a.page.expect_download() as d: out.locator('[data-save]').click()
+            plain, name = pathlib.Path(d.value.path()).read_bytes(), d.value.suggested_filename; assert name.endswith(ending) and plain, name
+            expect(out).to_have_count(0); export('dbcat에 내보내기…', kind); out.locator('[data-save]').click(); here(a, name)  # (nothing asked of a name that's there: each has its own)
+            node = until(lambda: there('AppData', 'bibcat', 'PDFs'), lambda n: name in n)[name]
+            got = boss.get(f'/api/dbcat/store/{node}/content').content; assert got == plain, (kind, got[:200], plain[:200])
+            if kind == 'bibcat':  # (read back: all of them in it)
+                a.picker.set_input_files([{'name': name, 'mimeType': 'application/json', 'buffer': got}]); back = a.page.locator('[data-import]'); expect(back).to_be_visible(); expect(back).to_contain_text('BERT')
+                assert len(json.loads(got)['items']) == count; a.page.keyboard.press('Escape'); expect(back).to_have_count(0)
 
         # a third browser, with a library of its own, meeting boss's: asked; imported, in a collection of its own
         c = browse(); c.take(str(ROOT / 'tests/files/refs.bib')); expect(c.items).to_have_count(3)

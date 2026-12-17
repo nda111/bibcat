@@ -18,8 +18,14 @@ const own = () => ({ mergeText: t('firstMergeText'), importText: t('firstImportT
 const sizeText = (c: Copy) => { const s = sizeOf(c); return t('firstSize', { r: String(s.items), c: String(s.collections) }) }
 firstDone.add((how) => toast.success(t(`firstDone_${how}`)))
 
+/** The connection, with PDFs still to go counted in: "synced" only once the server has them too */
+function useConnAll() {
+  const conn = useConn(), u = useUnsent()
+  return conn.sync === 'synced' && (u.n || !u.sure) ? { ...conn, sync: 'sending' as const } : conn
+}
+
 export function AccountDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const conn = useConn(), lang = currentLang()
+  const conn = useConnAll(), lang = currentLang()
   useLang()
   return (
     <>
@@ -36,7 +42,7 @@ export function AccountDialog({ open, onClose }: { open: boolean; onClose: () =>
 
 /** The sidebar's account button (corecat's: as big as the sidebar's other icons, --side-icon) */
 export function AccountButton({ onOpen }: { onOpen: () => void }) {
-  const conn = useConn()
+  const conn = useConnAll()
   return <CorecatButton conn={conn} lang={currentLang()} photo={photo} onOpen={onOpen} className={SIDE_ROW} labelClassName={SIDE_LABEL} />
 }
 

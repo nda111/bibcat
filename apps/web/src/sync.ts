@@ -47,7 +47,7 @@ const engine = createSync<Copy, Change>({
   app: 'bibcat',
   local: {
     ...(flat.accountLocal as unknown as Omit<import('@corecat/client/sync').Local<Copy, Change>, 'clear'>),
-    clear: async (account?: string) => { await putAside(account ?? engine.kept.account); await clearHere(); drive = new Map(); for (const a of await kept.list()) if (a.kind === 'account') await kept.drop(a.id) },
+    clear: async (account?: string) => { await putAside(account ?? engine.kept.account); await clearHere(); forgetFiles(); for (const a of await kept.list()) if (a.kind === 'account') await kept.drop(a.id) },
   },
   keep: {
     load: () => read<Kept<Change>>('meta', KEPT),
@@ -188,12 +188,45 @@ export const sizeOf = (c: Copy) => ({ items: c.items.filter((i) => !i.trashed).l
 // Each is kept in this browser too (IndexedDB, by its SHA-256), to open with no server. What's attached with none, or comes with many
 // (PDFs dropped, the extension's), is sent whenever it can be, to AppData/bibcat/PDFs: again and again (a little longer each time it
 // fails) until it's there. How many are still to go, and whether it's failing, is told (useUnsent).
+//
+// A server not updated yet (hubcat 1.4, bibcat-server 2.0) has no such files: there the PDFs go on being kept the 2.0 way, under their
+// SHA-256 (/api/bibcat/files/<hash>), nothing's asked as one is attached, and what's dbcat's isn't offered (useStorage). Asked again as
+// the library's next in step, so a server updated with this page open is noticed: its plugin has put those files in the storage by then,
+// and tells which each is (settle), so none is sent again.
 const FILES = '/api/bibcat/files'
 export const files = createFiles('bibcat')
 export const DEFAULT_FOLDER = ['AppData', 'bibcat', 'PDFs']
 export const connected = () => !!conn.hub.state.server && !!conn.hub.state.user && engine.status !== 'off'
 
-export type DriveState = { state: 'ok' | 'trash' }
+// ---- whether the server has the storage (null: not known: not asked yet, not reached, starting, or bibcat turned off there for now)
+let storage: boolean | null = null, storageOf = '', askingStorage: Promise<boolean | null> | null = null
+const storageTold = new Set<() => void>()
+const setStorage = (now: boolean | null) => { if (now !== storage) { storage = now; storageTold.forEach((f) => f()) } }
+export const useStorage = () => useSyncExternalStore((f) => { storageTold.add(f); return () => void storageTold.delete(f) }, () => storage)
+/** Asked till it has it. Only a plain answer is one: no such API, from a server whose bibcat does answer for its files the 2.0 way. */
+export function hasStorage(): Promise<boolean | null> {
+  const whose = `${conn.hub.state.server} ${conn.hub.state.user?.id}`
+  if (whose !== storageOf) { storageOf = whose; askingStorage = null; setStorage(null) }
+  if (storage || !connected()) return Promise.resolve(storage)
+  if (askingStorage) return askingStorage
+  return (askingStorage = (async () => {
+    const status = (path: string) => conn.hub.api('GET', path).then((r) => r.status, () => 0)
+    const s = await status('/api/bibcat/store/spaces')
+    const now = s === 200 ? true : s === 404 && await status(FILES) === 200 ? false : null
+    if (storageOf !== whose) return null // (another account's meanwhile)
+    askingStorage = null
+    // (not reached this time: as it was known to be)
+    if (now !== null) setStorage(now)
+    return now
+  })())
+}
+/** On the server already, though with no node: those kept the 2.0 way (on one without the storage), and another member's */
+let there = new Set<string>(), theirs = new Set<string>(), round = 0
+/** The account's files are no longer this browser's to follow */
+function forgetFiles() { drive = new Map(); there = new Set(); theirs = new Set(); round++; tellUnsent({ n: 0, failing: false, sure: false }) }
+
+/** (`goes`: in the trash, when it's deleted for good, in seconds; an older server doesn't say) */
+export type DriveState = { state: 'ok' | 'trash'; goes?: number }
 let drive: ReadonlyMap<string, DriveState> = new Map(), driveSeen = 0
 const driveTold = new Set<() => void>()
 /** The account's own files attached here, by node, and whether each is in the trash (one that isn't in it: another member's, or not known) */
@@ -201,11 +234,11 @@ export const useDrive = () => useSyncExternalStore((f) => { driveTold.add(f); re
 /** Counts the times the server said how they are */
 export const useDriveSeen = () => useSyncExternalStore((f) => { driveTold.add(f); return () => void driveTold.delete(f) }, () => driveSeen)
 
-type Settled = { files: Record<string, { node: string; state: 'ok' | 'trash' | 'gone'; hash?: string | null; size?: number; name?: string | null }>; nodes: Record<string, string> }
+type Settled = { files: Record<string, { node: string; state: 'ok' | 'trash' | 'gone'; goes?: number; hash?: string | null; size?: number; name?: string | null }>; nodes: Record<string, string> }
 const editable = (i: Item) => !i.share || roleOf(i.share) !== 'viewer'
 /** How each attached file is now, asked of the server, and followed */
 async function settle() {
-  const now = await conn.api<Settled>('POST', `${FILES}/settle`)
+  const now = await conn.api<Settled>('POST', `${FILES}/settle`).catch((e) => { if (e instanceof conn.ApiError && e.status === 404) setStorage(null); throw e }) // (no longer there: asked anew)
   let gone = 0
   followFiles((f, i) => {
     if (!editable(i)) return f
@@ -215,7 +248,7 @@ async function settle() {
     const next = { hash: as.hash ?? f.hash, name: as.name ?? f.name, size: as.size ?? f.size, node: as.node }
     return next.hash === f.hash && next.name === f.name && next.size === f.size && next.node === f.node ? f : next
   })
-  drive = new Map(Object.values(now.files).flatMap((x) => x.state === 'gone' ? [] : [[x.node, { state: x.state }] as const]))
+  drive = new Map(Object.values(now.files).flatMap((x) => x.state === 'gone' ? [] : [[x.node, { state: x.state, goes: x.goes }] as const]))
   driveSeen++
   driveTold.forEach((f) => f())
   if (gone) toast(t('filesGone', { n: String(gone) }))
@@ -264,7 +297,7 @@ async function putAside(account: string | null | undefined) {
   if (!account) return
   const out: UnsentFile[] = (await read<UnsentFile[]>('meta', asideOf(account)).catch(() => undefined)) ?? []
   for (const i of libraryStore.get().items.values()) for (const f of i.files) {
-    if (f.node || !editable(i) || out.some((x) => x.hash === f.hash)) continue
+    if ((f.node && storage !== false) || there.has(f.hash) || !editable(i) || out.some((x) => x.hash === f.hash)) continue
     const blob = await read<Blob>('files', f.hash).catch(() => undefined)
     if (blob) out.push({ hash: f.hash, blob })
   }
@@ -276,57 +309,90 @@ async function putBack(account: string | null | undefined) {
   await write(['files', 'meta'], (tx) => { for (const x of kept) tx.objectStore('files').put(x.blob, x.hash); tx.objectStore('meta').delete(asideOf(account)) })
 }
 
-type Unsent = { n: number; failing: boolean }
-let unsent: Unsent = { n: 0, failing: false }
+/** `sure`: the server's been asked since, and has all there is here */
+type Unsent = { n: number; failing: boolean; sure: boolean }
+let unsent: Unsent = { n: 0, failing: false, sure: false }
 const told = new Set<() => void>()
-const tellUnsent = (u: Unsent) => { if (u.n !== unsent.n || u.failing !== unsent.failing) { unsent = u; told.forEach((f) => f()) } }
+const tellUnsent = (u: Unsent) => { if (u.n !== unsent.n || u.failing !== unsent.failing || u.sure !== unsent.sure) { unsent = u; told.forEach((f) => f()) } }
 /** The PDFs kept here that the server hasn't yet, and whether sending them keeps failing */
 export const useUnsent = () => useSyncExternalStore((f) => { told.add(f); return () => { told.delete(f) } }, () => unsent)
+
+type Waiting = { a: Attachment; title: string; shared: boolean; blob: Blob }
+/** What's attached and kept here that the server isn't known to have, by hash. (Not here either: another browser of the account's has it,
+ *  and sends it) */
+async function waiting() {
+  const out = new Map<string, Waiting>()
+  for (const i of [...libraryStore.get().items.values()]) if (editable(i)) for (const a of i.files) {
+    if ((a.node && storage !== false) || there.has(a.hash) || theirs.has(a.hash) || out.has(a.hash)) continue
+    const blob = await read<Blob>('files', a.hash).catch(() => undefined)
+    if (blob) out.set(a.hash, { a, title: String(i.csl.title ?? ''), shared: !!i.share, blob })
+  }
+  return out
+}
 
 let sending: Promise<void> | null = null, again = false, tries = 0, retry = 0
 /** What the server hasn't of what's kept here, sent (one at a time; asked meanwhile: once more after) */
 export function sendFiles(): Promise<void> {
   if (sending) { again = true; return sending }
+  const begun = round
   sending = (async () => {
     try {
       do {
         again = false
         if (!connected()) return
+        const mine = round
         await putBack(engine.kept.account)
-        await settle()
-        // (those with no node: not in the person's files yet)
-        const wanted = new Map<string, { a: Attachment; title: string; shared: boolean }>()
-        for (const i of libraryStore.get().items.values()) if (editable(i)) for (const a of i.files) if (!a.node && !placing.has(a.hash)) wanted.set(a.hash, { a, title: String(i.csl.title ?? ''), shared: !!i.share })
-        let left = 0, failed = 0, folder = ''
-        for (const [hash, { a, title, shared }] of wanted) {
-          const blob = await read<Blob>('files', hash).catch(() => undefined)
-          if (!blob) continue // (not here either: another browser of the account's has it, and sends it)
-          left++
+        if (unsent.sure && (await waiting()).size) tellUnsent({ ...unsent, sure: false })
+        const has = await hasStorage()
+        if (has === null) throw new Error('whether it has the storage, not known')
+        if (has) { there = new Set(); await settle() }
+        else {
+          const { files: kept } = await conn.api<{ files: { hash: string }[] }>('GET', FILES)
+          if (mine !== round) return
+          there = new Set(kept.map((f) => f.hash))
+        }
+        let failed = 0, folder = ''
+        for (const [hash, { a, title, shared, blob }] of await waiting()) {
+          if (mine !== round || !connected()) return
+          if (placing.has(hash)) continue
           try {
+            if (!has) {
+              const r = await conn.hub.upload(`${FILES}/${hash}`, blob, { type: 'application/octet-stream' })
+              if (r.status >= 300) throw new conn.ApiError(r.status, `PUT ${FILES}: ${r.status}`)
+              if (mine !== round) return
+              there.add(hash)
+              continue
+            }
             // (in a shared collection: another member's, perhaps, that this browser has read: theirs, not to be put in this account's files)
-            if (shared && await stateOf(hash) !== 'none') { left--; continue }
+            if (shared && await stateOf(hash) !== 'none') { theirs.add(hash); continue }
             folder ||= await defaultFolder()
-            const node = await files.upload(blob, { parent: folder, name: nameFor(title, a), type: blob.type || 'application/pdf' })
-            placed(hash, node)
-            left--
+            placed(hash, await files.upload(blob, { parent: folder, name: nameFor(title, a), type: blob.type || 'application/pdf' }))
             again = true // (where it's used, told)
             continue
           } catch (e) { console.warn('sync: a PDF not sent:', e) }
           failed++
         }
+        if (mine !== round) return
         clearTimeout(retry)
         if (failed) {
           // (again a while on, longer each time: 15 s, 30 s, … 5 min)
           tries++
           retry = window.setTimeout(() => void sendFiles(), Math.min(300_000, 15_000 * 2 ** (tries - 1)))
         } else tries = 0
-        tellUnsent({ n: left, failing: tries >= 3 })
+        const left = (await waiting()).size
+        tellUnsent({ n: left, failing: tries >= 3, sure: !left })
       } while (again)
     } catch (e) {
       console.warn('sync: the server\'s PDFs not asked:', e)
       clearTimeout(retry)
+      tries++
       retry = window.setTimeout(() => void sendFiles(), 30_000)
-    } finally { sending = null }
+      const left = (await waiting().catch(() => new Map())).size
+      tellUnsent({ n: tries >= 3 ? left : Math.min(unsent.n, left), failing: tries >= 3 && left > 0, sure: !left })
+    } finally {
+      sending = null
+      if (begun !== round && connected()) void sendFiles() // (another account's come meanwhile: its own, from the start)
+    }
   })()
   return sending
 }

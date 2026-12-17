@@ -41,7 +41,7 @@ import { useKept } from './kept'
 import { addCollection, addItems, byRank, libraryStore, changeItems, erase, isReady, keepFile, load, rankOf, redo, renameCollection, restore, searchable, trash, undo, useLibrary, useSteps, type Collection, type Csl, type Item } from './library'
 import { referenceOfPdf } from './lookup'
 import { sectionKey, Sidebar, type Section } from './Sidebar'
-import { files as driveFiles, sendFiles, startSync } from './sync'
+import { files as driveFiles, sendFiles, startSync, useStorage } from './sync'
 import { DriveHost } from '@corecat/ui/drive'
 import { VerifyDialog } from './verify/VerifyDialog'
 import { CheckBar } from './verify/CheckBar'
@@ -211,7 +211,7 @@ export function App() {
   // (in a collection, those in it: as folders, above its references)
   const collection = section.kind === 'collection' && !advanced ? library.collections.get(section.id) ?? null : null
   const folders = collection && !words.length ? [...library.collections.values()].filter((c) => c.parent === collection.id).sort(byRank).map((c) => ({ collection: c, count: all.filter((i) => !i.trashed && i.collections.includes(c.id)).length })) : []
-  const sharing = useSharing(), sharingNow = () => !!connState().hub.server && !!connState().hub.user
+  const sharing = useSharing(), stored = useStorage(), sharingNow = () => !!connState().hub.server && !!connState().hub.user
   const [pdfcatOpen, setPdfcatOpen] = useState(pdfcatOpens)
   useEffect(() => onPdfcat(() => setPdfcatOpen(pdfcatOpens())), [])
   const one = compact ? (lookId ? library.items.get(lookId) : undefined) : focus && picked.size === 1 && picked.has(focus) ? library.items.get(focus) : undefined
@@ -295,7 +295,7 @@ export function App() {
       [item('cite', some ? () => setAsking({ what: 'cite', ids: [...ids] }) : undefined), item('copyCitation', some ? () => void copyCitation(items) : undefined), item('open', file && (() => void openFile(file))), ...(inPdfcat ? [item('openPdfcat', inPdfcat)] : [])], // (only where there's a PDF to open: else not there at all)
       // (to another account's mailbox: connected only)
       sharing ? [item('send', some ? () => setAsking({ what: 'send', ids: [...ids] }) : undefined)] : [],
-      [item('export', some ? () => act.export(items, title) : undefined), ...(sharing ? [item('exportToDrive', some ? () => setAsking({ what: 'export', ids: [...ids], name: items.length === 1 ? String(items[0]!.csl.title ?? '') || title : title, drive: true }) : undefined)] : []), item('verify', some ? () => act.verify(items, items.length === 1 ? String(items[0]!.csl.title ?? '') : title) : undefined, items.length === 1 ? t('verifyOne') : undefined), ...everyone],
+      [item('export', some ? () => act.export(items, title) : undefined), ...(sharing && stored ? [item('exportToDrive', some ? () => setAsking({ what: 'export', ids: [...ids], name: items.length === 1 ? String(items[0]!.csl.title ?? '') || title : title, drive: true }) : undefined)] : []), item('verify', some ? () => act.verify(items, items.length === 1 ? String(items[0]!.csl.title ?? '') : title) : undefined, items.length === 1 ? t('verifyOne') : undefined), ...everyone],
       // (a finger carries nothing to a collection at the side: asked for here)
       compact ? [item('intoCollection', some ? () => setAsking({ what: 'into', ids: [...ids] }) : undefined)] : [],
       collection ? [item('outOfCollection', some ? () => changeItems(ids, (i) => ({ collections: i.collections.filter((c) => c !== collection.id) })) : undefined)] : [],

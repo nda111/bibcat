@@ -12,7 +12,7 @@ import { hub } from '@corecat/client'
 import { createShareLive, createShareStreams, flatShares, shareApi, type FlatFrom, type Role, type ShareRef } from '@corecat/client/share'
 import type { Applied, Kept } from '@corecat/client/sync'
 import { toast } from 'sonner'
-import { apply, libraryStore, newId, read, write, type Change, type Collection, type From, type Item } from './library'
+import { apply, isId, libraryStore, newId, read, write, type Change, type Collection, type From, type Item } from './library'
 import { t } from './i18n'
 
 export type Copy = { items: Item[]; collections: Collection[] }
@@ -22,17 +22,39 @@ export const api = shareApi('bibcat', (m, p, b, h) => hub.api(m, p, b, h))
 /** The account's shares and mailbox, as this page shows them */
 export const live = createShareLive(api)
 
-const strip = <T extends Thing>(x: T): T => { const { share: _s, stub: _p, ...own } = x as T & { stub?: boolean }; return own as T }
+const strip = <T extends Thing>(x: T): T => { const { share: _s, stub: _p, refused: _r, ...own } = x as T & { stub?: boolean; refused?: boolean }; return own as T }
 const stubOf = (c: Collection, sid: string): Collection => ({ id: c.id, name: c.name, parent: c.parent, added: c.added, ...(c.rank !== undefined && { rank: c.rank }), share: sid, stub: true })
+
+/** A share's changes, as they're taken in: each with the id it came under. In a collection someone else shares, a reference whose id isn't
+ *  one is set aside (Library.refused), and the person's told how many there are */
+function takenIn(changes: Change[]): Change[] {
+  const odd = new Map<string, Set<string>>()
+  const out = changes.map((c): Change => {
+    if (!c.value) return c
+    if (c.value.id !== c.id) c = { ...c, value: { ...c.value, id: c.id } } as Change
+    const sid = c.value!.share
+    if (c.kind !== 'item' || isId(c.id) || !sid || roleOf(sid) === 'owner') return c
+    odd.set(sid, (odd.get(sid) ?? new Set()).add(c.id))
+    return { ...c, value: { ...c.value!, refused: true } }
+  })
+  const there = [...libraryStore.get().refused.values()]
+  for (const [sid, ids] of odd) {
+    const had = there.filter((i) => i.share === sid).map((i) => i.id), all = new Set([...had, ...ids])
+    if (all.size > had.length) setTimeout(() => toast.warning(t('shareOdd', { n: String(all.size), name: nameOfShare(sid) }), { id: `odd:${sid}`, duration: 15_000 }))
+  }
+  return out
+}
+const nameOfShare = (sid: string) => libraryStore.get().collections.get(flat.rootOf(sid) ?? '')?.name ?? ''
 
 export const flat = flatShares<Thing>({
   lists: { item: 'items', collection: 'collections' },
   rootKind: 'collection',
-  all: (kind) => (kind === 'item' ? libraryStore.get().items.values() : libraryStore.get().collections.values()),
-  find: (kind, id) => (kind === 'item' ? libraryStore.get().items.get(id) : libraryStore.get().collections.get(id)),
+  // (those refused too: they're the share's still, in a copy of it sent from here)
+  all: (kind) => { const l = libraryStore.get(); return kind === 'item' ? (l.refused.size ? [...l.items.values(), ...l.refused.values()] : l.items.values()) : l.collections.values() },
+  find: (kind, id) => { const l = libraryStore.get(); return kind === 'item' ? l.items.get(id) ?? l.refused.get(id) : l.collections.get(id) },
   stubs: () => libraryStore.get().stubs.values(),
   // (from an engine: as from elsewhere; from the list of shares (a stub put in, a share let go): sharing's own, sent to the account's only)
-  apply: (changes, from: FlatFrom, how?: Applied) => apply(changes as Change[], from === 'list' ? 'share' : 'elsewhere', how),
+  apply: (changes, from: FlatFrom, how?: Applied) => apply(from === 'share' ? takenIn(changes as Change[]) : changes as Change[], from === 'list' ? 'share' : 'elsewhere', how),
   id: (e) => e.id,
   share: (e) => e.share || undefined,
   mark: (e, sid) => (sid ? { ...strip(e), share: sid } : strip(e)),

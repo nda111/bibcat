@@ -23,6 +23,7 @@ import mimetypes
 import re
 import time
 import secrets
+import threading
 from importlib.metadata import PackageNotFoundError, version as _dist_version
 from pathlib import Path
 
@@ -31,6 +32,8 @@ from fastapi.responses import FileResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from corecat import App
+from corecat.served import file_answer
+from corecat.storage.store import StoreError
 
 
 def _version():
@@ -53,7 +56,7 @@ def _web():
 MAX_FILE = 512 * 1024 * 1024
 FILE_NAME = re.compile(r'^[0-9a-f]{64}$')
 
-app = App(name='bibcat', version=_version(), caps=['add'], sync=True, corecat='>=1.6.0.dev0,<2', web=_web(), repo='nda111/bibcat', picks=True)
+app = App(name='bibcat', version=_version(), caps=['add'], sync=True, corecat='>=1.6,<2', web=_web(), repo='nda111/bibcat', picks=True)
 
 # (bibcat 2.0's first try at mail, before corecat 1.3.0 had it: made by a step already run on servers that tried it, then gone. Steps are
 # never taken away: the server counts them)
@@ -111,7 +114,6 @@ def account(core, uid):
 
 def live(core, nid) -> dict | None:
     """A node as it is now (one merged into another: that one), or none: gone for good"""
-    from corecat.storage.store import StoreError
     try:
         return dict(core.store.node(nid))
     except StoreError:
@@ -153,8 +155,15 @@ def stored_list(core, uid) -> dict:
 
 
 def streamed(core, o):
-    return StreamingResponse(core.store.read(o), media_type='application/pdf',
-                             headers={'Content-Length': str(o['size']), 'Cache-Control': 'private, max-age=31536000, immutable'})
+    media_type, headers = as_pdf()
+    return StreamingResponse(core.store.read(o), media_type=media_type, headers={**headers, 'Content-Length': str(o['size'])})
+
+
+def as_pdf() -> tuple[str, dict]:
+    """How a PDF's bytes are answered, whatever they are: to be read by bibcat's pages or downloaded, never opened as a page at the
+    server's own address (corecat's served.py)"""
+    media_type, headers = file_answer('application/pdf', download=True)
+    return media_type, {**headers, 'Cache-Control': 'private, max-age=31536000, immutable'}
 
 
 @app.route.get('/files')
@@ -176,26 +185,69 @@ async def put_file(name: str, user, request, core):
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / name
     if target.is_file():
-        await run_in_threadpool(move_one, core, user['id'], target)
+        try:
+            await run_in_threadpool(move_one, core, user['id'], target)
+        except StoreError as e:  # (kept here all the same, and read from here: the mover's to go on with)
+            print(f'bibcat: a PDF not put in the storage yet ({user["id"]}/{name[:12]}): {e}')
         return {'hash': name, 'bytes': target.stat().st_size}
     digest, size = hashlib.sha256(), 0
     part = folder / f'{name}.{secrets.token_hex(4)}.part'
-    try:
-        with open(part, 'wb') as out:
-            async for chunk in request.stream():
-                size += len(chunk)
-                if size > MAX_FILE:
-                    raise HTTPException(413, 'the file is too big')
-                digest.update(chunk)
-                out.write(chunk)
-        if digest.hexdigest() != name:
-            raise HTTPException(400, 'what was sent is not the file it is named for')
-        part.replace(target)
-    finally:
-        part.unlink(missing_ok=True)
-    # (sent by a 2.0 page or the extension: kept the old way, and in the storage too, so it's never in one place only)
-    await run_in_threadpool(move_one, core, user['id'], target)
+    said = request.headers.get('content-length', '')
+    # (room asked before a byte is kept, by the length said; and as it comes, where that's not said or not true)
+    with room(core, user['id'], folder, min(int(said), MAX_FILE) if said.isdigit() else 0) as held:
+        try:
+            with open(part, 'wb') as out:
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > MAX_FILE:
+                        raise HTTPException(413, 'the file is too big')
+                    held.upto(size)
+                    digest.update(chunk)
+                    out.write(chunk)
+            if digest.hexdigest() != name:
+                raise HTTPException(400, 'what was sent is not the file it is named for')
+            # (sent by a 2.0 page or the extension: kept the old way, and in the storage too, so it's never in one place only. In a
+            # thread: cutting a big one takes seconds, and the server goes on answering meanwhile)
+            await run_in_threadpool(keep, core, user['id'], part, target)
+        except StoreError as e:
+            raise HTTPException(e.status, e.detail)
+        finally:
+            part.unlink(missing_ok=True)
     return {'hash': name, 'bytes': size}
+
+
+def room(core, uid, folder: Path, more: int):
+    """Room for `more` bytes of the account's in the folder 2.0 kept PDFs in, held till the `with` ends (507: none: over the quota, or the
+    disk's nearly full). What's in the folder and in the storage too is counted there; what's only in the folder, here."""
+    counted = {r['sha256'] for r in core.db.q('select distinct sha256 from store_objects where account = ? and sha256 is not null', uid)}
+    only = sum(f.stat().st_size for f in folder.iterdir() if FILE_NAME.match(f.name) and f.name not in counted)
+    try:
+        return core.store.hold(uid, more, also=only)
+    except StoreError as e:
+        raise HTTPException(e.status, e.detail)
+
+
+def keep(core, uid, part: Path, target: Path):
+    """A PDF that's come whole: in its place, and in the storage. Not taken there: not kept here either, so it isn't listed as kept, and
+    the page that has it sends it again"""
+    with turn(uid):
+        new = not target.is_file()
+        if new:
+            part.replace(target)
+        try:
+            move_one(core, uid, target)
+        except Exception:
+            if new:
+                target.unlink(missing_ok=True)
+            raise
+
+
+_turns: dict[int, threading.RLock] = {}
+
+
+def turn(uid) -> threading.RLock:
+    """One file of an account put in the storage at a time (the same one sent twice at once isn't two there)"""
+    return _turns.setdefault(int(uid), threading.RLock())
 
 
 def shared_file(core, uid, name) -> tuple[str, Path | dict | None]:
@@ -248,7 +300,8 @@ def get_file(name: str, user, core):
         raise HTTPException(404)
     if isinstance(f, dict):
         return streamed(core, f)
-    return FileResponse(f, media_type='application/pdf', headers={'Cache-Control': 'private, max-age=31536000, immutable'})
+    media_type, headers = as_pdf()
+    return FileResponse(f, media_type=media_type, headers=headers)
 
 
 @app.route.delete('/files/{name}')
@@ -335,23 +388,43 @@ def move_one(core, uid, path: Path, lib=None) -> str | None:
     store = getattr(core, 'store', None)
     if not store or not FILE_NAME.match(path.name) or not path.is_file():
         return None
-    sha = path.name
-    done = core.db.one('select node from bibcat_moved where account = ? and sha256 = ?', uid, sha)
-    if done:
-        return done['node']
-    if not account(core, uid):
-        return None
-    name, folder = named(lib or titled(core, uid), sha)
-    node = store.ingest(uid, 'bibcat', path, name, type=mimetypes.guess_type(name)[0] or 'application/octet-stream', folder=folder)['id']
-    core.db.run('insert or ignore into bibcat_moved (account, sha256, node, at) values (?, ?, ?, ?)', uid, sha, node, time.time())
-    return node
+    with turn(uid):
+        sha = path.name
+        done = core.db.one('select node from bibcat_moved where account = ? and sha256 = ?', uid, sha)
+        if done:
+            return done['node']
+        if not account(core, uid):
+            return None
+        name, folder = named(lib or titled(core, uid), sha)
+        node = store.ingest(uid, 'bibcat', path, name, type=mimetypes.guess_type(name)[0] or 'application/octet-stream', folder=folder)['id']
+        core.db.run('insert or ignore into bibcat_moved (account, sha256, node, at) values (?, ?, ?, ?)', uid, sha, node, time.time())
+        return node
 
 
 @app.on('store_ready')
 def move_in(store):
     """As the server starts (the storage's own move into My files done): every 2.0 PDF not yet in the storage, put there (the old file
-    stays; a stop midway goes on at the next start); then where each is used, told to the storage"""
-    core = app.core
+    stays; a stop midway goes on at the next start); then where each is used, told to the storage. The disk nearly full (corecat's floor:
+    StoreError 507): it stops there, the rest read from where 2.0 kept them, and goes on at the next start, or a day later (go_on)"""
+    global _stopped
+    with _moving:
+        _stopped = None
+        _move_in(app.core)
+
+
+_moving, _stopped = threading.Lock(), None  # (_stopped: when the mover stopped for want of room on the disk)
+AGAIN = 86400
+
+
+@app.on('tidy')
+def go_on():
+    """(asked every hour) The mover stopped for want of room a day ago: again, in a thread of its own"""
+    if _stopped and time.time() - _stopped >= AGAIN and not _moving.locked():
+        threading.Thread(target=move_in, args=(app.core.store,), daemon=True).start()
+
+
+def _move_in(core):
+    global _stopped
     # (those merged with another file have its node now)
     for row in core.db.q('select account, sha256, node from bibcat_moved'):
         n = live(core, row['node'])
@@ -361,7 +434,11 @@ def move_in(store):
     roots = [root] + ([old] if (old := Path(core.db.path).parent / 'bibcat' / 'files') != root else [])
     n = 0
     for at in roots:
+        if _stopped:
+            break
         for d in sorted(at.iterdir()) if at.is_dir() else []:
+            if _stopped:
+                break
             if not d.is_dir() or not d.name.isdigit():
                 continue
             uid, lib = int(d.name), None
@@ -372,6 +449,12 @@ def move_in(store):
                     try:
                         if move_one(core, uid, f, lib):
                             n += 1
+                    except StoreError as e:
+                        if e.status == 507:
+                            _stopped = time.time()
+                            print(f'bibcat: the PDFs not in the storage yet stay where they are for now, and are read from there: {e}')
+                            break
+                        print(f'bibcat: a PDF not put in the storage ({uid}/{f.name[:12]}): {e}')
                     except Exception as e:  # (one that can't be: the rest go on; it's tried again next time)
                         print(f'bibcat: a PDF not put in the storage ({uid}/{f.name[:12]}): {e}')
     if n:
@@ -389,9 +472,8 @@ def settle(core, uid) -> dict:
     """Where the account's files are used, in the storage as its library has it now: told of each reference's, by its title, and no
     longer of those taken off. Done here, not by a page: the server has all of it (the shared collections too), whichever browser made
     the change, or undid it. Then how each attachment's file is now, for the page: `files` {node as the library has it: {node (as it is
-    now), state: 'ok' | 'trash' | 'gone', hash, size, name}} (one that's another member's isn't there), `nodes` {hash: node} for those
+    now), state: 'ok' | 'trash' | 'gone', hash, size, name; in the trash, goes: when it's deleted for good}} (one that's another member's isn't there), `nodes` {hash: node} for those
     kept without one"""
-    from corecat.storage.store import StoreError
     store, user = core.store, account(core, uid)
     if not user:
         return {'files': {}, 'nodes': {}}
@@ -424,6 +506,8 @@ def settle(core, uid) -> dict:
                 want[(n['id'], i['id'])] = str((i.get('csl') or {}).get('title') or f.get('name') or '')[:300]
                 files[said or n['id']] = {'node': n['id'], 'state': 'trash' if store.in_trash(n) else 'ok', 'hash': o['sha256'], 'size': o['size'],
                                           'name': None if n['name_locked'] else n['name']}
+                if files[said or n['id']]['state'] == 'trash':
+                    files[said or n['id']]['goes'] = store.goes(n)
                 if not said:
                     nodes[f['hash']] = n['id']
     for (nid, ref), label in want.items():

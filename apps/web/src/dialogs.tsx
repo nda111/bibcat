@@ -147,11 +147,11 @@ export function CiteDialog({ items: given, onClose }: { items: Item[] | null; on
 }
 
 /** Downloads them, in a format another program reads */
-/** (`drive`: into the person's files on the server instead, where they say: as BibTeX or RIS) */
+/** (`drive`: into the person's files on the server instead, where they say) */
 export function ExportDialog({ items: given, name, drive: toDrive = false, onClose }: { items: Item[] | null; name: string; drive?: boolean; onClose: () => void }) {
   const items = useHeld(given), drive = useHeld(given ? { to: toDrive } : null)?.to ?? false
   const [kept, setAs] = useKept<Format>('export', 'bibtex')
-  const formats = drive ? FORMATS.filter((f) => f.value === 'bibtex' || f.value === 'ris') : FORMATS, as = formats.some((f) => f.value === kept) ? kept : 'bibtex'
+  const as = FORMATS.some((f) => f.value === kept) ? kept : 'bibtex'
   function save() {
     if (!given || !items) return
     const f = FORMATS.find((x) => x.value === as)!, text = write(items, as, libraryStore.get().collections), called = `${name.replace(/[\\/:*?"<>|]/g, '_').slice(0, 150) || 'bibcat'}.${f.ext}`
@@ -169,7 +169,7 @@ export function ExportDialog({ items: given, name, drive: toDrive = false, onClo
     <Dialog open={!!given} onOpenChange={(now) => { if (!now) onClose() }}>
       <DialogContent data-export className="sm:max-w-md">
         <DialogHeader><DialogTitle>{t(drive ? 'exportDriveTitle' : 'exportTitle', { n: String(items?.length ?? 0) })}</DialogTitle><DialogDescription className="break-keep">{t('exportText')}</DialogDescription></DialogHeader>
-        <Pills label={t('format')} value={as} onChange={setAs} options={formats} />
+        <Pills label={t('format')} value={as} onChange={setAs} options={FORMATS} />
         <DialogFooter><Button data-save onClick={save}>{drive ? <FolderOpen /> : <Download />} {t(drive ? 'exportPick' : 'download')}</Button></DialogFooter>
       </DialogContent>
     </Dialog>

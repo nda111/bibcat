@@ -5,7 +5,7 @@ import '@citation-js/plugin-csl'
 import '@citation-js/plugin-ris'
 import ieee from './styles/ieee.csl?raw'
 import mla from './styles/modern-language-association.csl?raw'
-import { clean, type Collection, type Csl, type Item, type Name } from './library'
+import { clean, webLink, type Collection, type Csl, type Item, type Name } from './library'
 
 const csl = plugins.config.get('@csl')
 csl.templates.add('ieee', ieee)
@@ -151,8 +151,26 @@ export function keyOf(i: Item) {
 // (in English, whatever the page's language: the words styles put between names and parts are the references' own language's, which is
 // English for most; CSL's Korean puts 와/과 between English names)
 export function cite(items: Item[], style: Style) {
-  const cite = new Cite(asData(items)), options = { template: style, lang: 'en-US' }
-  return { text: cite.format('bibliography', { ...options, format: 'text' }).trim(), html: cite.format('bibliography', { ...options, format: 'html' }) }
+  // (ids of its own: citation-js puts them in the HTML as they are)
+  const cite = new Cite(items.map((i, k) => ({ ...i.csl, id: `i${k}` }))), options = { template: style, lang: 'en-US' }
+  return { text: cite.format('bibliography', { ...options, format: 'text' }).trim(), html: onlyStyled(cite.format('bibliography', { ...options, format: 'html' })) }
+}
+const TAGS = new Set(['DIV', 'SPAN', 'I', 'B', 'SUP', 'SUB', 'A']), STYLED = ['font-variant', 'font-style', 'font-weight', 'text-decoration', 'vertical-align']
+/** A bibliography's HTML with only what the styles need, for the page and the clipboard: any other tag is taken out, its text kept (of a
+ *  script or a style, nothing), and any other attribute; a link goes to a web address only */
+export function onlyStyled(html: string): string {
+  const { body } = new DOMParser().parseFromString(html, 'text/html')
+  for (const el of body.querySelectorAll('script, style, template, iframe, noscript, svg, math, textarea, title')) el.remove()
+  for (const el of [...body.querySelectorAll('*')]) {
+    if (!TAGS.has(el.tagName)) { el.replaceWith(...el.childNodes); continue }
+    const cls = [...el.classList].filter((c) => /^csl-[a-z-]+$/.test(c)).join(' '), to = el.tagName === 'A' ? webLink(el.getAttribute('href')) : undefined
+    const css = STYLED.map((p) => [p, (el as HTMLElement).style.getPropertyValue(p)]).filter(([, v]) => v && /^[a-z -]+$/.test(v)).map(([p, v]) => `${p}:${v}`).join(';')
+    for (const { name } of [...el.attributes]) el.removeAttribute(name)
+    if (cls) el.setAttribute('class', cls)
+    if (css) el.setAttribute('style', css)
+    if (to) { el.setAttribute('href', to); el.setAttribute('target', '_blank'); el.setAttribute('rel', 'noopener noreferrer') }
+  }
+  return body.innerHTML
 }
 /** As cited in the text: (He et al., 2016), [1] */
 export function citeInText(items: Item[], style: Style) {

@@ -23,7 +23,7 @@ import { FadeText } from './FadeText'
 import { useItemTip } from './ItemTip'
 import { drag, dropOf, type Drop } from './drag'
 import { currentLang, t, type TextKey } from './i18n'
-import { authorsOf, changedElsewhere, rankOf, reorder, useLibrary, yearOf, type Collection, type Item } from './library'
+import { authorsOf, changedElsewhere, rankOf, reorder, useLibrary, webLink, yearOf, type Collection, type Item } from './library'
 
 // ---- the columns: which are shown, how wide, kept in this browser
 export type Col = 'num' | 'check' | 'shared' | 'title' | 'authors' | 'year' | 'source' | 'tags' | 'type' | 'added' | 'files'
@@ -496,7 +496,7 @@ function cellOf(id: Col, i: Item, n: number | undefined, act: RowActs): ReactNod
         {/* (room at its end for the fade: over the room, until it's too long, then over its words) */}
         <span className={cn('min-w-0 pr-5 font-medium', FADE, !i.csl.title && 'text-muted-foreground italic')}><ChangingText text={i.csl.title || t('untitled')} /></span>
         {/* (its address, opened from here) */}
-        {i.csl.URL && <a data-url href={i.csl.URL} target="_blank" rel="noopener noreferrer" aria-label={t('openUrl')} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} className="text-muted-foreground/70 hover:text-primary/70 hover:bg-primary/10 relative z-10 -my-0.5 -ml-3.5 grid size-6 shrink-0 place-items-center rounded-md transition-colors duration-150"><Link2 className="size-3.5" /></a>}
+        {webLink(i.csl.URL) && <a data-url href={webLink(i.csl.URL)} target="_blank" rel="noopener noreferrer" aria-label={t('openUrl')} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} className="text-muted-foreground/70 hover:text-primary/70 hover:bg-primary/10 relative z-10 -my-0.5 -ml-3.5 grid size-6 shrink-0 place-items-center rounded-md transition-colors duration-150"><Link2 className="size-3.5" /></a>}
       </span>
     )
     case 'shared': return <SharedMark i={i} />

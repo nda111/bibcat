@@ -4,22 +4,25 @@ import { pickFile, pickFolder } from '@corecat/ui/drive'
 import { toast } from 'sonner'
 import { t } from './i18n'
 import { changeItems, keepFile, libraryStore, type Attachment, type Item } from './library'
-import { connected, DEFAULT_FOLDER, files, placed, placing, sendFiles } from './sync'
+import { connected, DEFAULT_FOLDER, files, hasStorage, placed, placing, sendFiles } from './sync'
 
 const add = (id: string, added: Attachment[]) => changeItems([id], (i) => ({ files: [...i.files, ...added.filter((a) => !i.files.some((f) => f.hash === a.hash || (a.node && f.node === a.node)))] }))
 const failed = (e: unknown) => { console.warn('drive:', e); toast.error(t('driveFailed')) }
 
 /** Files of this computer attached to a reference: connected, put in the person's files where they say (called off: not attached); else
- *  kept here, and sent once there's a server */
+ *  kept here, and sent once there's a server (or to one that hasn't such files yet, the 2.0 way: sync.ts). Not known which it is, as it
+ *  isn't reached just now: kept here too, not asked */
 export async function attach(id: string, chosen: File[]) {
   if (!chosen.length) return
   const one = chosen.length === 1 ? chosen[0]! : null
-  const to = connected() ? await pickFolder({ name: one?.name, start: DEFAULT_FOLDER, title: t('attachWhere'), ok: t('attachHere') }) : null
-  if (!to && connected()) return
+  const ask = connected() && !!(await Promise.race([hasStorage(), new Promise<null>((r) => setTimeout(r, 4000, null))]))
+  const to = ask ? await pickFolder({ name: one?.name, start: DEFAULT_FOLDER, title: t('attachWhere'), ok: t('attachHere') }) : null
+  if (ask && !to) return
   const kept = await Promise.all(chosen.map(keepFile))
   if (to) for (const a of kept) placing.add(a.hash)
   add(id, kept)
   if (to) {
+    void sendFiles() // (those on their way said to be)
     for (const [k, a] of kept.entries()) {
       // (not able to just now: it's sent later on, with the others that wait)
       try { placed(a.hash, await files.upload(chosen[k]!, { ...to.upload, ...(one ? {} : { name: chosen[k]!.name }), type: chosen[k]!.type || undefined })) } catch (e) { failed(e) }
