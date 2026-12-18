@@ -15,7 +15,7 @@ import { defineConfig, type Plugin } from 'vite'
 const CSP = [
   "default-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", // (the PDF report's font cutter)
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' blob: data:", "font-src 'self' data:", "connect-src 'self' https://api.crossref.org https://api.datacite.org https://api.semanticscholar.org https://api.openalex.org", "worker-src 'self'",
+  "img-src 'self' blob: data:", "font-src 'self' data:", "connect-src 'self' https://api.crossref.org https://api.datacite.org https://api.semanticscholar.org https://api.openalex.org https://arxiv.org https://proceedings.mlr.press https://raw.githubusercontent.com/mlresearch/", "worker-src 'self'",
   "frame-src 'self' blob: https: http://*.localhost:*", "object-src 'none'", "base-uri 'self'", "form-action 'none'",
 ].join('; ')
 

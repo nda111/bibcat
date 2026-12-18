@@ -20,7 +20,7 @@ with app() as a:
     # two, one a line, into a collection chosen there
     page.keyboard.press('Shift+n'); n = page.get_by_role('textbox', name='이름 바꾸기'); n.fill('From pdfcat'); n.press('Enter'); page.locator('[data-section=all]').click()
     go('10.1109/CVPR.2016.90\narXiv:1512.03385'); expect(offered.locator('[data-offer=found]')).to_have_count(2); a.shot('offered')
-    offered.get_by_role('button', name='넣을 곳').click(); page.get_by_role('menuitemradio', name='From pdfcat').click()
+    offered.get_by_role('button', name='넣을 곳').click(); to = page.locator('[data-add-to]'); to.get_by_role('checkbox', name='From pdfcat').click(); to.get_by_role('button', name='여기에 넣기').click(); expect(to).to_have_count(0); expect(offered.locator('[data-into]')).to_contain_text('From pdfcat')
     offered.get_by_role('button', name='2개 추가').click(); expect(offered).to_have_count(0); expect(items).to_have_count(2)
     page.locator('[data-section=collection]', has_text='From pdfcat').click(); expect(items).to_have_count(2); page.locator('[data-section=all]').click()
 
@@ -51,3 +51,9 @@ with app() as a:
     expect(b.locator('[data-item]', has_text='Sent from pdfcat')).to_have_count(1)
     pc.wait_for_function('window.heard.length > 0'); got = pc.evaluate('window.heard')
     assert got[0][1] == {'source': 'bibcat', 'type': 'added', 'n': 1}, got
+
+    # its PDF with it (bibcat's task 53): said on its row; once it's added, asked of the page that opened this one, and attached
+    pc.evaluate('''() => addEventListener('message', (e) => { if (e.data?.type === 'want-file') e.source.postMessage({ source: 'pdfcat', type: 'file', work: e.data.work, name: 'whiskers.pdf', data: new Blob(['%PDF-1.4 made up'], { type: 'application/pdf' }) }, e.origin) })''')
+    b.evaluate('(h) => { location.hash = h }', '#add=' + quote(json.dumps({'title': 'Whiskers With a PDF', 'author': [{'family': 'Kol'}], 'custom': {'file': {'name': 'whiskers.pdf', 'size': 16}}})))
+    expect(o.locator('[data-with-file]')).to_contain_text('PDF 포함'); o.get_by_role('button', name='1개 추가').click(); row = b.locator('[data-item]', has_text='Whiskers With a PDF'); row.click()
+    expect(b.locator('[data-details]').get_by_role('button', name='whiskers.pdf', exact=True)).to_be_visible(timeout=10_000)

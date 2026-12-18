@@ -1,6 +1,7 @@
 // A reference made from what identifies it: a DOI (or an address with one in it), an arXiv number. Looked up where DOIs are
 // registered, Crossref first and then DataCite (which has arXiv's): only the identifier is sent, nothing else of the library.
 import { clean, type Csl } from './library'
+import { bookOf, isSeries } from './verify/series'
 
 export type Identifier = { kind: 'doi'; doi: string } | { kind: 'arxiv'; id: string }
 
@@ -44,22 +45,42 @@ export function unstamped(csl: Csl): Csl {
 // What of CSL is kept: the variables citation styles know (what else the registries send, their reference lists and records, isn't)
 const FIELDS = new Set(['type', 'title', 'title-short', 'author', 'editor', 'translator', 'issued', 'accessed', 'container-title', 'container-title-short', 'collection-title',
   'volume', 'issue', 'page', 'number', 'edition', 'publisher', 'publisher-place', 'event-title', 'event-place', 'genre', 'DOI', 'URL', 'ISBN', 'ISSN', 'PMID', 'PMCID', 'abstract', 'language', 'note', 'number-of-pages', 'archive', 'archive_location'])
+const PERSON = new Set(['family', 'given', 'literal', 'suffix', 'dropping-particle', 'non-dropping-particle', 'comma-suffix', 'static-ordering', 'parse-names'])
 export function tidy(csl: Record<string, unknown>): Csl {
   const out: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(csl)) if (FIELDS.has(k)) out[k] = v
   if (typeof out.ISSN === 'object' && Array.isArray(out.ISSN)) out.ISSN = out.ISSN[0]
   if (typeof out.ISBN === 'object' && Array.isArray(out.ISBN)) out.ISBN = out.ISBN[0]
-  if (Array.isArray(out['container-title'])) out['container-title'] = out['container-title'][0]
+  if (Array.isArray(out['container-title'])) Object.assign(out, inBook(out['container-title'] as string[], String(out.type ?? '')))
   if (Array.isArray(out.title)) out.title = out.title[0]
+  // (people: their names alone, not what else a registry keeps of them: affiliations, their order, their ORCID)
+  for (const k of ['author', 'editor', 'translator']) if (Array.isArray(out[k])) out[k] = (out[k] as Record<string, unknown>[]).map((n) => (typeof n !== 'object' || !n ? n : Object.fromEntries(Object.entries(n).flatMap(([p, v]) => (PERSON.has(p) ? [[p, v]] : p === 'name' && !n.family && !n.literal ? [['literal', v]] : [])))))
   if (typeof out.abstract === 'string') out.abstract = out.abstract.replace(/<\/?jats:[^>]+>/g, '').replace(/\s+/g, ' ').trim()
   if (typeof out.DOI === 'string') out.DOI = out.DOI.toLowerCase()
   return clean(out as Csl)
 }
 
+const MEETING = /proceedings|conference|workshop|symposium|lecture notes in (?:computer science|artificial intelligence|bioinformatics)|communications in computer and information/i
+/** Where it came out, of the names there are for that: the book, and the series it's in apart */
+function inBook(names: string[], type: string) {
+  const book = bookOf(names, type), series = names.find((n) => n !== book)
+  return { 'container-title': book, ...(series && { 'collection-title': series }) }
+}
+
 const CSL = 'application/vnd.citationstyles.csl+json'
 async function fromCrossref(doi: string, signal?: AbortSignal) {
   const r = await fetch(`https://api.crossref.org/works/${encodeURIComponent(doi)}/transform/${CSL}`, { signal, referrerPolicy: 'no-referrer' })
-  return r.ok ? tidy(await r.json()) : null
+  if (!r.ok) return null
+  const said = (await r.json()) as Record<string, unknown>, named = said['container-title']
+  // (as CSL it names one place only, a chapter's series and not its book ("Lecture Notes in Computer Science", for ECCV's): the book's name
+  // is in the record itself)
+  if (typeof named === 'string' && (isSeries(named) || /chapter/.test(String(said.type)))) {
+    const full = await fetch(`https://api.crossref.org/works/${encodeURIComponent(doi)}`, { signal, referrerPolicy: 'no-referrer' }).then((x) => (x.ok ? x.json() : null)).catch(() => null) as { message?: { 'container-title'?: string[]; type?: string } } | null
+    signal?.throwIfAborted()
+    const names = full?.message?.['container-title']
+    if (Array.isArray(names) && names.length > 1) Object.assign(said, inBook(names, full!.message!.type ?? ''), names.some((n) => MEETING.test(n)) && { type: 'paper-conference' })
+  }
+  return tidy(said)
 }
 async function fromDatacite(doi: string, signal?: AbortSignal) {
   const r = await fetch(`https://api.datacite.org/dois/${CSL}/${encodeURIComponent(doi)}`, { signal, referrerPolicy: 'no-referrer' })

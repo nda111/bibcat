@@ -17,8 +17,8 @@ PASSWORD = 'correct horse'
 
 data = tempfile.mkdtemp()
 c = TestClient(create_app(C.load(data)), follow_redirects=False, client=('127.0.0.1', 50000))  # (the apps installed: by entry point)
-said = c.get('/api/core/hello').json(); assert said['apps'].get('bibcat') == ['add'], said
-assert plugin.app.name == 'bibcat' and list(plugin.app.caps) == ['add']
+said = c.get('/api/core/hello').json(); assert said['apps'].get('bibcat') == ['add', 'add-once', 'collections'], said
+assert plugin.app.name == 'bibcat' and list(plugin.app.caps) == ['add', 'add-once', 'collections']
 assert len(plugin.app.steps) == 3  # (the messages table made, then dropped: corecat's mail has them; bibcat_moved (2.1))
 assert plugin.app.version in (version, version.replace('-', '.')), (plugin.app.version, version)  # (2.0.0-dev as Python writes it: 2.0.0.dev0)
 c.post('/api/core/setup', json={'username': 'boss', 'password': PASSWORD})
@@ -26,6 +26,59 @@ apps = {a['name']: a for a in c.get('/api/core/admin/info').json()['apps']}; ass
 assert c.get('/api/bibcat/anything').status_code == 404
 # the library, synced by the server's engine
 assert c.get('/api/bibcat/sync/state').status_code == 200
+# OpenReview asked for a title, for the reference check: only the title sent, its notes as the check reads them, kept a while; a signed-in
+# account only; nothing real asked (the search's answer is the test's)
+sent = []
+NOTE = {'id': 'n1', 'forum': 'f1', 'pdate': 1700000000000, 'content': {'title': {'value': 'Counting Whiskers at Scale'}, 'authors': {'value': ['Ilse Marrow', 'Dev Kol']}, 'venue': {'value': 'ICLR 2024 poster'}, 'venueid': {'value': 'ICLR.cc/2024/Conference'}}}
+real = plugin._or_get; ask_for = lambda title, **more: c.get('/api/bibcat/openreview', params={'title': title, **more})
+OLD = {'id': 'n0', 'forum': 'f0', 'content': {'title': 'Older Whiskers', 'authors': ['Iris Wren'], 'venue': 'ICLR 2021 Poster', 'venueid': 'ICLR.cc/2021/Conference'}}  # (as the older search has it: plain values)
+plugin._or_get = lambda which, params: (sent.append((which, dict(params))), (200, {'notes': [NOTE, {'content': {}}] if which == 'newer' else [OLD]}))[1]
+try:
+    W = {'id': 'f1', 'title': 'Counting Whiskers at Scale', 'authors': ['Ilse Marrow', 'Dev Kol'], 'year': 2024, 'venue': 'ICLR 2024 poster', 'venueid': 'ICLR.cc/2024/Conference', 'doi': ''}
+    got = ask_for('Counting  Whiskers at Scale', year=2023).json(); assert got == {'works': [W]}, got
+    assert len(sent) == 1 and sent[0][0] == 'newer' and sent[0][1]['term'] == 'Counting Whiskers at Scale' and set(sent[0][1]) == {'term', 'type', 'content', 'source', 'limit'}, sent
+    assert ask_for('counting whiskers at scale').json() == got and len(sent) == 1  # (kept)
+    assert ask_for('ab').status_code == 400
+    # none called so in the newer: the older asked too, and first; not for a work from after it
+    got = ask_for('Older whiskers', year=2021).json()['works']; assert [w['title'] for w in got] == ['Older Whiskers', 'Counting Whiskers at Scale'] and got[0]['year'] == 2021 and got[0]['authors'] == ['Iris Wren'], got
+    n = len(sent); ask_for('Newest whiskers', year=2025); assert [w for w, _ in sent[n:]] == ['newer'], sent[n:]
+    # no more than it allows in a minute: how long to wait, said
+    said = [ask_for(f'Whisker matter {k}', year=2020) for k in range(6)]; assert [r.status_code for r in said] == [200] * 4 + [429] * 2 and 0 < said[-1].json()['detail']['wait'] <= 62, [r.status_code for r in said]
+    plugin._or_asked['newer'].clear(); plugin._or_get = lambda which, params: (503, {})
+    assert ask_for('Another paper entirely').status_code == 502
+    def down(which, params): raise OSError('no network')
+    plugin._or_get = down; assert ask_for('Yet another paper').status_code == 502
+    nobody = TestClient(c.app, follow_redirects=False, client=('127.0.0.1', 50009)); assert nobody.get('/api/bibcat/openreview', params={'title': 'Counting Whiskers at Scale'}).status_code == 401
+finally:
+    plugin._or_get = real
+# a paper's PDF as published, for Find PDF: from a few sites only, each redirect checked too, only a PDF, so many a minute, signed in only;
+# CVF's found by title and first author in the year's list, on one page or day by day (nothing real asked: the sites are the test's)
+import io
+LIST = lambda *of: ''.join(f'<dt class="ptitle"><br><a href="content/html/{n}.html">{t}</a></dt><dd><input type="hidden" name="{q}" value="{who}"></dd><dd>[<a href="content/papers/{n}_paper.pdf">pdf</a>]</dd>' for t, who, q, n in of)
+CVF, seen = 'https://openaccess.thecvf.com', []
+WEB = {f'{CVF}/CVPR2016': (200, '', LIST(('Deep Purring &amp; Napping', 'Ilse Márrow', 'query', 'a'), ('Deep Purring &amp; Napping', 'Dev Kol', 'query', 'b')).encode()),
+       f'{CVF}/CVPR2018': (200, '', b'<a href="CVPR2018.py?day=2018-06-19">x</a><a href="CVPR2018.py?day=2018-06-20">y</a>'), f'{CVF}/CVPR2018.py?day=2018-06-19': (200, '', LIST(('One', 'A B', 'query', 'c')).encode()), f'{CVF}/CVPR2018.py?day=2018-06-20': (200, '', LIST(('Twofold Tails', 'Oren Vale', 'query', 'd')).encode()),
+       f'{CVF}/CVPR2022': (200, '', b'<a href="/CVPR2022?day=all">all</a>'), f'{CVF}/CVPR2022?day=all': (200, '', LIST(('Wide Whiskers', 'Iris Wren', 'query_author', 'e')).encode()), f'{CVF}/CVPR2023': (503, '', b''),
+       f'{CVF}/a.pdf': (200, '', b'%PDF-1.5 as published'), f'{CVF}/page.pdf': (200, '', b'<html>not one'), f'{CVF}/moved.pdf': (302, '/a.pdf', b''), f'{CVF}/away.pdf': (302, 'http://127.0.0.1:8080/x.pdf', b''), f'{CVF}/off.pdf': (301, 'https://elsewhere.example.org/x.pdf', b''), f'{CVF}/round.pdf': (302, '/round.pdf', b'')}
+opened = plugin._paper_open; plugin._paper_open = lambda url, timeout: (seen.append(url), (lambda w: (w[0], w[1], io.BytesIO(w[2])))(WEB.get(url, (404, '', b''))))[1]
+try:
+    at = lambda title, first, year, conf='CVPR': c.get('/api/bibcat/cvf', params={'title': title, 'first': first, 'conf': conf, 'year': year})
+    assert at('Deep purring & napping', 'Marrow', 2016).json() == {'pdf': f'{CVF}/content/papers/a_paper.pdf'} and at('Deep Purring & Napping', 'Kol', 2016).json() == {'pdf': f'{CVF}/content/papers/b_paper.pdf'}
+    assert seen == [f'{CVF}/CVPR2016'] and at('Deep Purring & Napping', 'Nobody', 2016).json() == at('Deep Purring', 'Kol', 2016).json() == {'pdf': None}, seen  # (the list kept)
+    assert at('Twofold Tails', 'Vale', 2018).json() == {'pdf': f'{CVF}/content/papers/d_paper.pdf'} and at('Wide Whiskers', 'Wren', 2022).json() == {'pdf': f'{CVF}/content/papers/e_paper.pdf'}
+    assert at('Wide Whiskers', 'Wren', 2023).status_code == 502 and at('Wide Whiskers', 'Wren', 2021).json() == {'pdf': None}
+    n = len(seen); assert at('Wide Whiskers', 'Wren', 2022, '../x').json() == at('Wide Whiskers', 'Wren', 1999).json() == {'pdf': None} and len(seen) == n
+    plugin._paper_asked.clear(); get = lambda url: c.get('/api/bibcat/paper', params={'url': url})
+    r = get(f'{CVF}/a.pdf'); assert r.status_code == 200 and r.content == b'%PDF-1.5 as published' and r.headers['content-type'] == 'application/pdf' and 'attachment' in r.headers['content-disposition'], r.headers
+    assert get(f'{CVF}/moved.pdf').content == r.content
+    n = len(seen); bad = ['http://openaccess.thecvf.com/a.pdf', 'https://elsewhere.example.org/a.pdf', 'https://openaccess.thecvf.com.example.org/a.pdf', 'https://openaccess.thecvf.com:8080/a.pdf', 'https://openaccess.thecvf.com@127.0.0.1/a.pdf', 'https://me@openaccess.thecvf.com/a.pdf', 'file:///etc/passwd', 'https://127.0.0.1/a.pdf', '']
+    assert [get(u).status_code for u in bad] == [400] * len(bad) and len(seen) == n, seen[n:]
+    assert [get(f'{CVF}/{p}.pdf').status_code for p in ('away', 'off', 'page', 'round', 'none')] == [502] * 4 + [404] and all(u.startswith(CVF) for u in seen), seen
+    limit, plugin.MAX_PAPER = plugin.MAX_PAPER, 8; assert get(f'{CVF}/a.pdf').status_code == 502; plugin.MAX_PAPER = limit
+    assert 429 in [get(f'{CVF}/a.pdf').status_code for _ in range(21)]
+    assert nobody.get('/api/bibcat/paper', params={'url': f'{CVF}/a.pdf'}).status_code == nobody.get('/api/bibcat/cvf').status_code == 401
+finally:
+    plugin._paper_open = opened; plugin._paper_asked.clear(); plugin._cvf_known.clear()
 # the PDFs: kept as sent, if they're what they're named for; listed; the same one again left as it is; deleted; no one else's
 pdf = b'%PDF-1.7 a paper'; h = hashlib.sha256(pdf).hexdigest()
 assert c.put(f'/api/bibcat/files/{h}', content=pdf).json() == {'hash': h, 'bytes': len(pdf)}

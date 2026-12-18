@@ -1,14 +1,19 @@
 // Whether what was found is what's cited. A search's first answer is only its best guess: titles, names and years are compared here.
 import type { Cited, Kind, Reference } from './list'
+import { isCutShort, partedAs } from './mending'
+import { isSeries } from './series'
+import { knownVenue, otherVenue, venueAlone } from './venues'
 
-export type SourceId = 'crossref' | 'datacite' | 'semantic'
+export type SourceId = 'crossref' | 'datacite' | 'semantic' | 'openreview'
 /** A work as one of them has it */
 export type Found = {
   source: SourceId; title: string; subtitle?: string; authors: { family: string; name: string }[]; year: number | null; /** other years it has (online first, say) */ years?: number[]; venue: string; kind: Kind; doi: string; url: string
   /** what came of it later: 'retraction', 'expression_of_concern', 'correction' and the like */
   updates: { type: string; doi: string }[]
+  /** not taken there, as OpenReview says: its venue says so too ("ICLR 2024 (Withdrawn)") */
+  status?: 'withdrawn' | 'rejected' | 'submitted'
 }
-export type Difference = { field: 'title' | 'authors' | 'year' | 'doi'; cited: string; found: string }
+export type Difference = { field: 'title' | 'authors' | 'year' | 'venue' | 'doi'; cited: string; found: string }
 
 const PLAIN: Record<string, string> = { ø: 'o', ł: 'l', ß: 'ss', æ: 'ae', œ: 'oe', ı: 'i', đ: 'd', ð: 'd', þ: 'th' }
 const bare = (text: string) => text.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&[a-z]+;/g, ' ').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[øłßæœıđðþ]/g, (c) => PLAIN[c]!)
@@ -82,12 +87,42 @@ export const score = (f: Fit) => (f.title === 'same' ? 4 : f.title === 'near' ? 
 /** Where it came out, and when */
 export const outIn = ({ venue, year }: { venue: string; year: number | string | null }) => [venue, year && !venue.includes(String(year)) ? year : ''].filter(Boolean).join(' ')
 export const authorsOf = (found: Found) => found.authors.map((a) => a.name || a.family).join(', ')
-export function differences(ref: Cited, found: Found, f: Fit): Difference[] {
+export function differences(ref: Cited & { families?: string[] }, found: Found, f: Fit): Difference[] {
   const out: Difference[] = []
   if (f.title === 'near') out.push({ field: 'title', cited: ref.title, found: found.title })
+  // (the same letters, its words not parted as they are: a hyphen lost at a line's end)
+  else if (partedAs(ref.title, found.title)) out.push({ field: 'title', cited: ref.title, found: found.title })
   if (f.first === false || f.authors === false) out.push({ field: 'authors', cited: ref.authors, found: authorsOf(found) })
   if (f.year === false) out.push({ field: 'year', cited: ref.year, found: String(found.year ?? '') })
+  if (!out.some((d) => d.field === 'authors') && cutShort(ref, found)) out.push({ field: 'authors', cited: ref.authors, found: authorsOf(found) })
+  if (isVenueOff(ref, found)) out.push({ field: 'venue', cited: ref.venue, found: found.venue })
   return out
+}
+/** A surname cited without its particles (only where it's registered apart from the given name: else it's a guess there too) */
+const cutShort = (ref: { families?: string[] }, found: Found) => (found.source === 'crossref' || found.source === 'datacite') && !!ref.families?.some((f, k) => isCutShort(f, found.authors[k]?.family ?? ''))
+
+const STATUS = /\((?:Withdrawn|Desk Rejected|Rejected|Submitted)\)/i, EARLY = /arxiv|\bcorr\b/i
+const cameOut = (f: Found) => f.kind === 'conference' || f.kind === 'journal'
+/** Whether where it came out is wrong as it's cited: surely another place, the series its book is in, how it was taken there ("ICLR 2022
+ *  Oral"), a place that didn't take it; or not said (one known by its arXiv number is cited as that: `published` says it) */
+function isVenueOff(ref: Cited, found: Found): boolean {
+  const { venue } = ref
+  if (!venue) return !ref.arxiv && cameOut(found) && !found.status && !!found.venue
+  if (EARLY.test(venue)) return false
+  if (found.status) return found.status !== 'submitted' && !STATUS.test(venue)
+  if (!cameOut(found) && found.kind !== 'book') return false
+  return venueAlone(venue) !== venue || (isSeries(venue) && !!found.venue && !isSeries(found.venue)) || otherVenue(venue, found.venue)
+}
+/** One's a conference's and the other a journal's: it often came out in both, and which is meant is the one who cites it's to say */
+export const isOtherEdition = (a: string, b: string) => { const x = knownVenue(a), y = knownVenue(b); return !!x && !!y && x.journal !== y.journal }
+/** The same venue, however it's written ("CVPR", in full, with its year); `short`: what it's known as. One where it wasn't taken isn't */
+export function sameVenue(a: string, b: string, short: (venue: string, year: string) => string) {
+  const x = letters(a), y = letters(b)
+  if (x === y) return true
+  if (!x || !y || STATUS.test(a) !== STATUS.test(b) || /workshop/i.test(a) !== /workshop/i.test(b) || isSeries(a) !== isSeries(b) || venueAlone(a) !== a) return false
+  const p = letters(short(a, '')), q = letters(short(b, '')), k = knownVenue(a), l = knownVenue(b)
+  if (k && l) return k.name === l.name && k.workshop === l.workshop
+  return x.includes(y) || y.includes(x) || (p.length > 1 && p === q)
 }
 
 const GONE = /retract|withdraw|removal|concern/i

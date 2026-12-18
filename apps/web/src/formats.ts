@@ -5,6 +5,7 @@ import '@citation-js/plugin-csl'
 import '@citation-js/plugin-ris'
 import ieee from './styles/ieee.csl?raw'
 import mla from './styles/modern-language-association.csl?raw'
+import { nameParts } from './verify/names'
 import { clean, webLink, type Collection, type Csl, type Item, type Name } from './library'
 
 const csl = plugins.config.get('@csl')
@@ -115,7 +116,16 @@ export function read(text: string): Read {
       }
     } catch { /* not bibcat's: another JSON */ }
   }
-  return { collections: [], items: parse(text).map((csl) => ({ csl, tags: [], note: '', collections: [] })) }
+  return { collections: [], items: parse(text).map(named).map((csl) => ({ csl, tags: [], note: '', collections: [] })) }
+}
+/** Surnames whole: "Grant Van Horn" comes as given "Grant Van", family "Horn" */
+function named(csl: Csl): Csl {
+  const whole = (n: Name): Name => {
+    if (!n.given || !n.family || n['non-dropping-particle'] || n.family.includes(' ')) return n
+    const { given, family } = nameParts(`${n.given} ${n.family}`)
+    return family.endsWith(` ${n.family}`) && given ? { ...n, given, family } : n
+  }
+  return { ...csl, ...(csl.author && { author: csl.author.map(whole) }), ...(csl.editor && { editor: csl.editor.map(whole) }) }
 }
 /** bibcat's own file of them: with the collections they're in (and those those are in) */
 function library(items: Item[], all: Map<string, Collection>): LibraryFile {

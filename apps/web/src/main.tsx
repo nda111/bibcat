@@ -5,6 +5,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import icon from '../../assets/icons/cat-32.svg' // (made by apps/assets/icons/make.py)
 import { App } from './App'
+import { Crashed } from './Crashed'
 import { SharingProvider } from './Sharing'
 import { NO_EXTENSIONS } from './compact'
 import './app.css'
@@ -20,7 +21,7 @@ if (NO_EXTENSIONS) document.documentElement.dataset.touch = ''
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <MotionConfig reducedMotion="user" transition={transitions.base}>
-      <SharingProvider><App /></SharingProvider>
+      <Crashed><SharingProvider><App /></SharingProvider></Crashed>
     </MotionConfig>
   </StrictMode>,
 )

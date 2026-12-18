@@ -45,3 +45,10 @@ with app() as a:
     with page.expect_download() as d: dialog.get_by_role('button', name='내려받기').click()
     out = json.loads(open(d.value.path(), encoding='utf-8').read())
     assert out['format'] == 'bibcat-library' and len(out['items']) == 4 and sorted(c['name'] for c in out['collections']) == ['To read', 'Vision'], out['collections']  # (one of them is in To read too: kept)
+
+# a book's publisher "A and B", which citation-js reads as a list of two: shown and kept as one piece of text, the list not broken by it
+with app() as a:
+    page = a.page; broke = []; page.on('pageerror', lambda e: broke.append(str(e)))
+    a.take([{'name': 'b.bib', 'mimeType': 'text/plain', 'buffer': b'@book{n, title={A Field Guide to Naps}, author={Wren, Iris}, year={2019}, publisher={Society for Napping and Applied Sleep}}\n@book{m, title={Whiskers}, author={Kol, Dev}, year={2020}}'}])
+    expect(a.items).to_have_count(2); a.items.filter(has_text='Field Guide').click()
+    expect(a.details.locator('[data-field=publisher]')).to_have_value('Society for Napping and Applied Sleep'); assert not broke, broke

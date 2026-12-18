@@ -9,7 +9,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { t } from './i18n'
-import { addItems, authorsOf, libraryStore, searchable, useLibrary, yearOf, type Csl, type Item } from './library'
+import { addItems, authorsOf, libraryStore, searchable, useLibrary, yearOf, type Csl, type Item, hasWords } from './library'
 import { identify, lookUp } from './lookup'
 import type { Found } from './verify/compare'
 import type { Kind } from './verify/list'
@@ -38,7 +38,7 @@ function mineOf(f: Found, items: Iterable<Item>) {
 /** One's own that match the words: each word somewhere in it */
 export function matching(text: string, items: Iterable<Item>) {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean)
-  return words.length ? [...items].filter((i) => !i.trashed && words.every((w) => searchable(i).includes(w))) : []
+  return words.length ? [...items].filter((i) => !i.trashed && hasWords(searchable(i), words)) : []
 }
 
 const row = 'flex w-full min-w-0 items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm'

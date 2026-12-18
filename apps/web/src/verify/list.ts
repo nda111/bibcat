@@ -9,6 +9,8 @@ export type Reference = Cited & {
   /** as it'd be written in a list: its key for what's been looked up */
   text: string
   kind: Kind
+  /** each author's family name, as it's kept */
+  families?: string[]
   /** (words broken at a line's end: none here, it isn't read from a page) */
   broken: [string, string][]
 }

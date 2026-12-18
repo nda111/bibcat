@@ -327,14 +327,14 @@ function Works({ page, which, entry, order, onPage, onAnew, own, picked, onPick,
             ))}
           </LongList>
         </div>
-      ) : <p className="text-muted-foreground px-6 py-12 text-center text-sm break-keep">{t(page.withheld ? 'relatedWithheld' : !entry ? 'relatedUnknown' : which === 'refs' ? 'relatedNoRefs' : 'relatedNoCites')}</p>}
+      ) : <p className="text-muted-foreground px-6 py-12 text-center text-sm break-keep">{t(page.withheld ? 'relatedWithheld' : !entry ? 'relatedUnknown' : which === 'refs' ? 'relatedNoRefs' : entry.from === 'pdf' ? 'relatedPdfNoCites' : 'relatedNoCites')}</p>}
       <div ref={end} className="flex flex-col items-center">
         {asking ? <span className="p-3"><Spinner /></span> : failed ? <Sorry trouble={failed} onAgain={ask} /> : page.next !== null && <Button size="sm" variant="ghost" className="text-muted-foreground my-1" onClick={ask}>{t('relatedMore')}</Button>}
       </div>
       {entry && (
         <footer className="text-muted-foreground flex flex-wrap items-center gap-x-2 px-6 pt-1 pb-4 text-xs break-keep max-sm:px-4">
           {page.cut && <p className="basis-full">{t('relatedCut', { n: whole(page.list.length) })}</p>}
-          <p>{entry.from === 'openalex' ? t('relatedFrom', { date: date! }) : t(which === 'cites' && page.next !== null ? 'relatedFromUnsorted' : 'relatedFromOther')}</p>
+          <p>{entry.from === 'openalex' ? t('relatedFrom', { date: date! }) : entry.from === 'pdf' ? t('relatedFromPdf') : t(which === 'cites' && page.next !== null ? 'relatedFromUnsorted' : 'relatedFromOther')}</p>
           <Button size="xs" variant="ghost" className="max-sm:h-8 max-sm:px-2.5 text-muted-foreground" onClick={onAnew}><RotateCw /> {t('relatedAnew')}</Button>
         </footer>
       )}

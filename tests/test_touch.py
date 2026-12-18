@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         ctx = p.chromium.launch_persistent_context(f'{tmp}/{w}', channel='chromium', headless=True, locale='ko-KR', viewport={'width': w, 'height': h}, is_mobile=True, has_touch=True, args=[f'--disable-extensions-except={ext}', f'--load-extension={ext}'])
         ctx.route(re.compile(r'^https?://(?!localhost)'), lambda r: r.abort())
         worker = ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event('serviceworker')
-        a = App(ctx, before); a.page.goto(home); a.worker = worker; a.cdp = ctx.new_cdp_session(a.page); a.take(str(FILES / 'refs.bib')); expect(a.items).to_have_count(3)
+        a = App(ctx, before, drawn=False); a.page.goto(home); a.page.locator('main header').first.wait_for(timeout=20_000); a.worker = worker; a.cdp = ctx.new_cdp_session(a.page); a.take(str(FILES / 'refs.bib')); expect(a.items).to_have_count(3)
         return a
     def back(a, times=1):
         """The browser's own Back, so many times, nothing asked of the page between"""

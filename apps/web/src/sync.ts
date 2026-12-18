@@ -245,7 +245,7 @@ async function settle() {
     const node = f.node ?? now.nodes[f.hash], as = node ? now.files[node] : undefined
     if (!as) return f
     if (as.state === 'gone') { gone++; return null }
-    const next = { hash: as.hash ?? f.hash, name: as.name ?? f.name, size: as.size ?? f.size, node: as.node }
+    const next: Attachment = { hash: as.hash ?? f.hash, name: as.name ?? f.name, size: as.size ?? f.size, node: as.node, ...(f.linked && { linked: true as const }) }
     return next.hash === f.hash && next.name === f.name && next.size === f.size && next.node === f.node ? f : next
   })
   drive = new Map(Object.values(now.files).flatMap((x) => x.state === 'gone' ? [] : [[x.node, { state: x.state, goes: x.goes }] as const]))
@@ -366,7 +366,8 @@ export function sendFiles(): Promise<void> {
             // (in a shared collection: another member's, perhaps, that this browser has read: theirs, not to be put in this account's files)
             if (shared && await stateOf(hash) !== 'none') { theirs.add(hash); continue }
             folder ||= await defaultFolder()
-            placed(hash, await files.upload(blob, { parent: folder, name: nameFor(title, a), type: blob.type || 'application/pdf' }))
+            // (the same file there already, wherever it is, not in the trash: that one, none made. An older server makes one)
+            placed(hash, await files.upload(blob, { parent: folder, name: nameFor(title, a), type: blob.type || 'application/pdf', join: true }))
             again = true // (where it's used, told)
             continue
           } catch (e) { console.warn('sync: a PDF not sent:', e) }
@@ -399,7 +400,7 @@ export function sendFiles(): Promise<void> {
 /** Being put where the person said, just now: not sent to the usual folder meanwhile */
 export const placing = new Set<string>()
 /** One kept here by this hash is this file on the server */
-export const placed = (hash: string, n: Node) => followFiles((f) => f.hash === hash && !f.node ? { hash: n.sha256 ?? hash, name: n.name_locked ? f.name : n.name, size: n.size ?? f.size, node: n.id } : f)
+export const placed = (hash: string, n: Node & { joined?: boolean }) => followFiles((f) => f.hash === hash && !f.node ? { hash: n.sha256 ?? hash, name: n.name_locked ? f.name : n.name, size: n.size ?? f.size, node: n.id, ...(n.joined && { linked: true as const }) } : f)
 // (each time the library's in step: as it opens, back from offline or from a server not reached; and every few minutes besides)
 engine.on((s) => { if (s === 'synced') void sendFiles() })
 if (typeof window !== 'undefined') {

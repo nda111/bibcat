@@ -2,15 +2,18 @@ import { Button } from '@corecat/ui/components/button'
 import { Select } from '@corecat/ui/components/select'
 import { openInPdfcat, paperAt } from './pdfcat'
 import { PdfcatMark } from './icons'
+import { Spinner } from '@corecat/ui/components/spinner'
 import { transitions } from '@corecat/ui/motion'
 import { cn } from 'cn'
-import { Check, ChevronRight, ExternalLink, File, FileText, FolderPlus, HardDrive, Paperclip, Quote, RotateCcw, Trash2, Waypoints, X } from 'lucide-react'
+import { Check, ChevronRight, ExternalLink, File, FileText, FolderPlus, HardDrive, Paperclip, Quote, RotateCcw, Search, Trash2, Waypoints, X } from 'lucide-react'
 import { AnimatePresence, motion, useIsPresent } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { currentLang, t, type TextKey } from './i18n'
-import { changeItems, restore, trash, useLibrary, webLink, type Attachment, type Csl, type Item, type Name } from './library'
+import { nameParts } from './verify/names'
+import { changeItems, familyOf, restore, trash, useLibrary, webLink, type Attachment, type Csl, type Item, type Name } from './library'
 import { attach, attachFromDrive, bringBack, detach } from './drive'
+import { findPdf } from './find-pdf'
 import { fileFor, files, stateOf, useDrive, useDriveSeen, useStorage } from './sync'
 import { useConn } from './hub'
 import { isStamped, PutRight } from './stamped'
@@ -27,12 +30,12 @@ const issued = (text: string): Csl['issued'] | undefined => {
   return m ? { 'date-parts': [[m[1], m[2], m[3]].filter(Boolean).map(Number)] } : { literal: s }
 }
 // Names, one a line, as "Family, Given" (or just one name: an organisation's)
-const namesText = (names: Name[] = []) => names.map((n) => (n.literal ? n.literal : [n.family, n.given].filter(Boolean).join(', '))).join('\n')
+const namesText = (names: Name[] = []) => names.map((n) => (n.literal ? n.literal : [familyOf({ ...n, given: '' }), n.given].filter(Boolean).join(', '))).join('\n')
 const names = (text: string): Name[] => text.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
   const [family, given] = l.split(/,\s*/, 2)
   if (given !== undefined) return { family, given }
-  const parts = l.split(/\s+/)
-  return parts.length > 1 ? { given: parts.slice(0, -1).join(' '), family: parts.at(-1) } : { literal: l }
+  const { given: first, family: last, suffix } = nameParts(l)
+  return first ? { given: first, family: [last, suffix].filter(Boolean).join(' ') } : { literal: l }
 })
 
 // (shown by the browser as they are; any other kind is downloaded: opened, a page (HTML, SVG) would be one at bibcat's own address)
@@ -68,7 +71,7 @@ function InTrash({ goes }: { goes?: number }) {
   )
 }
 
-/** One attached, as its file is now: where it is in the person's files; in the trash, that's said, with Restore (another member's, in a shared
+/** One attached, as its file is now: where it is in the person's files, in its tooltip; in the trash, that's said, with Restore (another member's, in a shared
  *  collection: that its owner put it there, and no more, as it isn't this account's) */
 function AttachmentRow({ item, f }: { item: Item; f: Attachment }) {
   const drive = useDrive(), seen = useDriveSeen(), mine = !!f.node && drive.has(f.node), [path, setPath] = useState(''), [theirs, setTheirs] = useState(''), [asked, setAsked] = useState(0)
@@ -86,7 +89,7 @@ function AttachmentRow({ item, f }: { item: Item; f: Attachment }) {
         {pdf ? <FileText className="text-primary size-4 shrink-0 transition-opacity group-disabled/open:opacity-60" /> : <File className="text-primary size-4 shrink-0 transition-opacity group-disabled/open:opacity-60" />}
         <span className="flex min-w-0 flex-col">
           <span className="truncate transition-opacity group-disabled/open:opacity-60">{f.name}</span>
-          {trashed ? mine ? <InTrash goes={drive.get(f.node!)!.goes} /> : <span data-said className="text-muted-foreground text-xs break-keep">{t('fileTrashedTheirs')}</span> : path && <span data-path className="text-muted-foreground truncate text-xs">{path}</span>}
+          {trashed ? mine ? <InTrash goes={drive.get(f.node!)!.goes} /> : <span data-said className="text-muted-foreground text-xs break-keep">{t('fileTrashedTheirs')}</span> : null}
         </span>
       </button>
       {trashed && mine && <Button variant="outline" size="xs" data-restore onClick={() => void bringBack(f)}><RotateCcw /> {t('restore')}</Button>}
@@ -188,6 +191,16 @@ export function DetailsWidth({ onWidth }: { onWidth: (px: number) => void }) {
   return <div ref={row} aria-hidden inert className="pointer-events-none invisible fixed top-0 -left-[9999px] w-max"><Buttons onCite={() => {}} doi="x" onTrash={() => {}} dirty onSave={() => {}} /></div>
 }
 
+/** Looks for the paper's PDF where it's free to read, and attaches it (find-pdf.ts) */
+function FindPdf({ item }: { item: Item }) {
+  const [finding, setFinding] = useState(false)
+  return (
+    <Button size="sm" variant="ghost" data-find-pdf disabled={finding} aria-busy={finding || undefined} title={t('findPdfText')} className="text-muted-foreground" onClick={() => { setFinding(true); void findPdf(item).finally(() => setFinding(false)) }}>
+      {finding ? <Spinner /> : <Search />} {t('findPdf')}
+    </Button>
+  )
+}
+
 /** One reference, all of it, to be changed: committed as it's written. Saved (Ctrl+Enter), it's closed (`onClose`); that's offered once
  * something's changed. */
 export function Details({ item, onCite, onRelated, onClose }: { item: Item; onCite: () => void; /** its related works, in a window of their own (Related.tsx) */ onRelated: () => void; onClose: () => void }) {
@@ -277,6 +290,7 @@ export function Details({ item, onCite, onRelated, onClose }: { item: Item; onCi
             <div className="flex flex-wrap">
               <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => picker.current?.click()}><Paperclip /> {t('attach')}</Button>
               {online && <Button size="sm" variant="ghost" data-from-drive className="text-muted-foreground" onClick={() => void attachFromDrive(item.id)}><HardDrive /> {t('attachFromDrive')}</Button>}
+              {!item.files.some((f) => /\.pdf$/i.test(f.name)) && <FindPdf key={item.id} item={item} />}
             </div>
           </>
         ))}

@@ -9,6 +9,7 @@ import { press } from '@corecat/ui/lib/press'
 import { Appear, SectionHead } from './online'
 import { live, sharedIn } from './shares'
 import { sharedWithOthers, useShareLive } from '@corecat/ui/share'
+import { isFolding, roomToCome } from '@corecat/ui/lib/folding'
 import { transitions } from '@corecat/ui/motion'
 import { cn } from 'cn'
 import { ArrowUp, Check, ChevronRight, Columns3, Folder, Link2, MoreVertical, MoveHorizontal, Paperclip, Users } from 'lucide-react'
@@ -80,6 +81,7 @@ type Props = {
   /** a phone, picking: a tap picks one more, or one less. Else it opens the one tapped (`onOpen`) */ selecting: boolean; onOpen: (id: string) => void
   sort: Sort; onSort: (to: Sort) => void
   menu: (ids: Set<string>) => MenuItem[][]; folderMenu: (c: Collection) => MenuItem[][]; compact: boolean; empty: ReactNode
+  /** there's a panel beside it (the details), gliding open or shut as this changes */ beside: boolean
   /** they can be put in order by hand (the trash's can't) */ ordered: boolean
   /** dropped on a collection, a folder, "not in a collection" or the trash */ onDrop: (ids: string[], on: Drop) => void
   /** searched for: those of one's own under a heading of their own, and below them what's found online */ online?: ReactNode
@@ -88,7 +90,7 @@ type Props = {
 /** The references of what's shown, as a table: clicked to pick one (Shift, Ctrl: several; or dragged over, from their numbers or from
  * where there are none); dragged by the pointer to a collection or a folder, or, in the library's own order, to another place there;
  * a right click for what can be done. A click where there are none picks none. On a phone, a finger's: see touch(). */
-export function ItemList({ items, numbers, folders, onFolder, picked, onPick, selecting, onOpen, sort, onSort, menu, folderMenu, compact, empty, ordered, onDrop, online }: Props) {
+export function ItemList({ items, numbers, folders, onFolder, picked, onPick, selecting, onOpen, sort, onSort, menu, folderMenu, compact, empty, beside, ordered, onDrop, online }: Props) {
   const shownOnce = useRef(false), scroller = useRef<ScrollAreaHandle>(null)
   useEffect(() => { shownOnce.current = true }, [])
   // (a long library: each row always has its place in the page, what's in it only near sight: corecat's long-list.tsx)
@@ -161,16 +163,47 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, se
       requestAnimationFrame(() => requestAnimationFrame(() => setFading((m) => { const n = new Map(m); n.delete(id); return n })))
     }
   }
-  const e$ = useRef<HTMLDivElement>(null), [resizing, setResizing] = useState(false)
+  const e$ = useRef<HTMLDivElement>(null), [resizing, setResizing] = useState(false), [along, setAlong] = useState(false), folds = useRef(() => {}), step = useRef(() => {}), root = useRef<HTMLDivElement>(null), gliding = useRef(false)
+  const way = useRef<{ from: number[]; w0: number; w1: number; rows: HTMLElement[] } | null>(null) // (the columns' widths as the panel set out, the room then and once it's there, and the rows taken along)
   useEffect(() => {
     const head = e$.current
     if (!head) return
-    const look = () => { const css = getComputedStyle(head); setRoom(head.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)) }
+    // (as a panel beside it glides: worked out once, for the room there'll be, and at each step of its way as far towards that as the panel
+    // is, in the same frame. Worked out anew at each step, or gliding by themselves, they'd come after it)
+    let going = 0
+    const look = () => { const css = getComputedStyle(head); setRoom(Math.round(head.clientWidth + roomToCome() - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight))) }
+    const start = () => {
+      clearTimeout(going)
+      // (all that's read first, then all that's written; only the rows in sight are taken along, the others are at once as they'll be)
+      const w = head.clientWidth, from = getComputedStyle(head).gridTemplateColumns.split(' ').map(parseFloat), sight = root.current!.getBoundingClientRect()
+      const rows = [...root.current!.querySelectorAll<HTMLElement>('[data-columns]')].filter((x) => { const b = x.getBoundingClientRect(); return b.bottom > sight.top && b.top < sight.bottom })
+      const w1 = w + roomToCome()
+      look()
+      for (const x of way.current?.rows ?? []) if (!rows.includes(x)) x.style.removeProperty('grid-template-columns')
+      way.current = { from, w0: w, w1, rows }
+      if (gliding.current) for (const x of rows) x.style.gridTemplateColumns = from.map((n) => `${n}px`).join(' ')
+      setAlong(true); going = window.setTimeout(end, 300)
+    }
+    const end = () => { if (isFolding()) return void (going = window.setTimeout(end, 50)); going = 0; stay(); setAlong(false); look() }
+    const stay = () => { for (const x of way.current?.rows ?? []) x.style.removeProperty('grid-template-columns'); way.current = null }
     look()
-    const seen = new ResizeObserver(look)
+    folds.current = () => { if (isFolding()) start() }
+    const seen = new ResizeObserver(() => { if (going) step.current(); else if (isFolding()) start(); else look() })
     seen.observe(head)
-    return () => seen.disconnect()
+    return () => { seen.disconnect(); clearTimeout(going); stay(); folds.current = () => {} }
   }, [compact])
+  // (put on the rows themselves, nothing drawn anew for it. A fraction of what's left follows the room by itself)
+  useLayoutEffect(() => {
+    const to = compact ? [] : shown.map((c) => { const w = trackOf(c); return /^[\d.]+px$/.test(w) ? parseFloat(w) : NaN })
+    gliding.current = to.length > 0 && !to.some(Number.isNaN)
+    step.current = () => {
+      const at = way.current
+      if (!at || !gliding.current || at.w0 === at.w1 || to.length !== at.from.length) return
+      const far = Math.max(0, Math.min(1, (e$.current!.clientWidth - at.w0) / (at.w1 - at.w0))), now = to.map((x, k) => `${at.from[k]! + (x - at.from[k]!) * far}px`).join(' ')
+      for (const x of at.rows) x.style.gridTemplateColumns = now
+    }
+  })
+  useEffect(() => folds.current(), [beside])
   const latest = useRef({ picked, ids, ordered, sort, numbers, onDrop, selecting })
   useEffect(() => { latest.current = { picked, ids, ordered, sort, numbers, onDrop, selecting } })
   // Where references carried would go (corecat's drag: see drag.ts): what takes them in the sidebar or a folder here (a collection,
@@ -393,18 +426,21 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, se
   ), [ids, items, numbers, cells, compact, selecting, moving, lang])
 
   return (
-    <div style={tracks} data-easing={!resizing || undefined} className="flex min-h-0 flex-1 flex-col">
+    <div ref={root} style={tracks} data-easing={(!resizing && !along) || undefined} className="flex min-h-0 flex-1 flex-col">
       {tip.tip}
       {!compact && (
-        <div ref={e$} data-columns className="text-muted-foreground relative grid h-8 shrink-0 items-center border-b pr-[68px] pl-4 text-xs font-medium">
+        <div ref={e$} data-columns className="text-muted-foreground relative isolate grid h-8 overflow-x-clip shrink-0 items-center border-b pr-[68px] pl-4 text-xs font-medium">
           {shown.map(head)}
+          {/* (columns with less room than they take run on under these, and no further than the list) */}
+          <span data-columns-end className="bg-background absolute inset-y-0 right-0 z-20 w-[68px]">
           <button
             type="button" aria-pressed={fit === 'fit'} aria-label={t('columnsFit')} title={t('columnsFit')} onClick={toggleFit}
-            className={cn('absolute right-9 grid size-6 place-items-center rounded-md transition-colors', fit === 'fit' ? 'bg-primary/15 text-primary' : 'hover:bg-accent hover:text-foreground')}
+            className={cn('absolute top-1 right-9 grid size-6 place-items-center rounded-md transition-colors', fit === 'fit' ? 'bg-primary/15 text-primary' : 'hover:bg-accent hover:text-foreground')}
           ><MoveHorizontal className="size-3.5" /></button>
           <ButtonMenu label={t('columns')} items={COLS.filter((c) => c.id !== 'title').map((c) => ({ label: t(c.label), icon: cols.shown.includes(c.id) ? Check : () => <span className="size-4" />, run: () => toggleColumn(c.id) }))}>
-            <button type="button" aria-label={t('columns')} title={t('columns')} className="hover:bg-accent hover:text-foreground absolute right-2 grid size-6 place-items-center rounded-md transition-colors"><Columns3 className="size-3.5" /></button>
+            <button type="button" aria-label={t('columns')} title={t('columns')} className="hover:bg-accent hover:text-foreground absolute top-1 right-2 grid size-6 place-items-center rounded-md transition-colors"><Columns3 className="size-3.5" /></button>
           </ButtonMenu>
+          </span>
         </div>
       )}
       <MenuOn on={!(compact && isCoarse())} groups={() => menu(menuFor ?? picked)}>
@@ -494,7 +530,7 @@ function cellOf(id: Col, i: Item, n: number | undefined, act: RowActs): ReactNod
     case 'title': return (
       <span className="flex min-w-0 flex-1 items-center">
         {/* (room at its end for the fade: over the room, until it's too long, then over its words) */}
-        <span className={cn('min-w-0 pr-5 font-medium', FADE, !i.csl.title && 'text-muted-foreground italic')}><ChangingText text={i.csl.title || t('untitled')} /></span>
+        <span className={cn('min-w-0 pr-5 font-medium', FADE, !i.csl.title && 'text-muted-foreground italic')}><ChangingText text={asText(i.csl.title) || t('untitled')} /></span>
         {/* (its address, opened from here) */}
         {webLink(i.csl.URL) && <a data-url href={webLink(i.csl.URL)} target="_blank" rel="noopener noreferrer" aria-label={t('openUrl')} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} className="text-muted-foreground/70 hover:text-primary/70 hover:bg-primary/10 relative z-10 -my-0.5 -ml-3.5 grid size-6 shrink-0 place-items-center rounded-md transition-colors duration-150"><Link2 className="size-3.5" /></a>}
       </span>
@@ -503,7 +539,7 @@ function cellOf(id: Col, i: Item, n: number | undefined, act: RowActs): ReactNod
     case 'check': { const k = checkedOf(i), v = k && (k.own ?? k.result.verdict); if (!v) return <span />; const { icon: Icon, ink } = LOOKS[v]; return <span data-verdict={v} title={t(`ref_${v}`)} className={cn('grid place-items-center', ink)}><Icon className="size-3.5" /></span> }
     case 'authors': return <span className={cn('text-muted-foreground min-w-0 flex-1', FADE)}>{authorsOf(i.csl) ? <ChangingText text={authorsOf(i.csl)} /> : dash}</span>
     case 'year': return <span className="text-muted-foreground tabular-nums">{yearOf(i.csl) || dash}</span>
-    case 'source': { const s = i.csl['container-title'] ?? i.csl.publisher ?? ''; return <span className={cn('text-muted-foreground min-w-0 flex-1 italic', FADE)}>{s ? <ChangingText text={s} /> : dash}</span> }
+    case 'source': { const s = asText(i.csl['container-title'] ?? i.csl.publisher); return <span className={cn('text-muted-foreground min-w-0 flex-1 italic', FADE)}>{s ? <ChangingText text={s} /> : dash}</span> }
     case 'tags': return <span className={cn('flex min-w-0 flex-1 gap-1', FADE)}>{i.tags.length ? i.tags.map((tg) => <span key={tg} className="bg-secondary shrink-0 rounded-full px-1.5 text-[11px] leading-5">{tg}</span>) : dash}</span>
     case 'type': return <span className="text-muted-foreground truncate text-xs">{typeName(i.csl.type)}</span>
     case 'added': return <span className="text-muted-foreground text-xs tabular-nums">{new Date(i.added).toLocaleDateString()}</span>
@@ -545,6 +581,8 @@ const Reference = memo(function Reference({ i, n, on, cells, compact, selecting,
 })
 
 /** A right click's menu, where there's one */
+// (what's shown as text is text, whatever a reference came with: a list, a number)
+const asText = (v: unknown) => (Array.isArray(v) ? v.join('; ') : v == null ? '' : String(v))
 function MenuOn({ on, groups, children }: { on: boolean; groups: () => MenuItem[][]; children: ReactNode }) {
   return on ? <ActionMenu groups={groups}>{children}</ActionMenu> : <>{children}</>
 }
@@ -589,11 +627,19 @@ function fittedWidths(items: Item[], ids: Col[], room: number): Partial<Record<C
 }
 
 // (how wide a text is in the list's font)
-let pen: CanvasRenderingContext2D | null = null
+let pen: CanvasRenderingContext2D | null = null, family = ''
+const measured = new Map<string, number>() // (as they were: asked of hundreds each time the room changes)
+if (typeof document !== 'undefined') document.fonts?.addEventListener('loadingdone', () => measured.clear())
 function textWidth(text: string, font: string) {
   pen ??= document.createElement('canvas').getContext('2d')!
-  pen.font = `${font} ${getComputedStyle(document.body).fontFamily}`
-  return pen.measureText(text).width
+  const key = `${font}\n${text}`, had = measured.get(key)
+  if (had !== undefined) return had
+  family ||= getComputedStyle(document.body).fontFamily
+  pen.font = `${font} ${family}`
+  const { width } = pen.measureText(text)
+  if (measured.size > 20_000) measured.clear()
+  measured.set(key, width)
+  return width
 }
 
 /** A reference in a shared collection's bundle (the others in it have it too, unlike one of the account's own, a copy of it, say): a small

@@ -46,13 +46,14 @@ export async function attachFromDrive(id: string) {
   void sendFiles()
 }
 
-/** Taken off a reference. Its file stays in the person's files; used nowhere else, it may go to the trash there too, if they say so */
+/** Taken off a reference. Its file stays in the person's files; used nowhere else, it may go to the trash there too, if they say so (not
+ *  offered for one that was there before it was attached: `linked`) */
 export async function detach(item: Item, a: Attachment, mine: boolean) {
   const same = (f: Attachment) => (a.node ? f.node === a.node : f.hash === a.hash)
   changeItems([item.id], (i) => ({ files: i.files.filter((f) => !same(f)) }))
   if (!a.node || !mine || !connected()) return
   const node = a.node, left = await files.unuse(node, item.id).catch(() => null)
-  if (!left || left.left) return
+  if (!left || left.left || a.linked) return
   toast(t('detached', { name: a.name }), {
     duration: 8_000,
     action: {
@@ -60,8 +61,15 @@ export async function detach(item: Item, a: Attachment, mine: boolean) {
       onClick: () => void (async () => {
         // (attached again meanwhile, by an undo, say: left alone)
         if ([...libraryStore.get().items.values()].some((i) => i.files.some((f) => f.node === node))) return
-        await files.use(node, item.id, String(item.csl.title ?? ''))
-        const { trashed } = await files.unuse(node, item.id, true)
+        // (the server, putting in order where the files are used as another page asks it to, may take that use away between these two: none
+        // left, and not in the trash. Once more, then)
+        let trashed = false
+        for (let n = 0; n < 5 && !trashed; n++) {
+          await files.use(node, item.id, String(item.csl.title ?? ''))
+          const now = await files.unuse(node, item.id, true)
+          trashed = now.trashed
+          if (now.left) break
+        }
         toast(t(trashed ? 'detachTrashed' : 'detachUsed', { name: a.name }))
       })().catch(failed),
     },

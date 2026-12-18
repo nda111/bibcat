@@ -7,13 +7,14 @@
 // only when OpenAlex can't be, or hasn't the paper, and for one thing more: now and then OpenAlex has two works' records in one
 // ("Attention Is All You Need" cites microfluidics there). That shows in works cited that came out years after the paper; then only those
 // Semantic Scholar has too are taken (`mixed`).
+import { familyOf } from './verify/names'
 import { editionsOf, firstOf, type Edition, type Record$ } from './editions'
 import { identify } from './lookup'
 import type { Item } from './library'
 import { keep, keepEditions, keptEditions, keptOf, roundNow } from './related-kept'
 import { fits, isIt, letters, type Found } from './verify/compare'
 import type { Kind } from './verify/list'
-import { ask, Unanswered } from './verify/lookup'
+import { ask, parted, Unanswered } from './verify/lookup'
 import { referenceOf } from './verify/reference'
 
 export type Work = {
@@ -29,7 +30,7 @@ export type Which = 'refs' | 'cites'
 export type Order = 'cited' | 'year'
 /** One list, as far as it's been asked for: `count`, all there are; `next`, the page to ask for next (null: that's all, or all that can be had) */
 export type Page = { list: Work[]; count: number; next: number | null; /** what was left out, of how many: two works' records in one */ mixed?: { of: number; by: 'both' | 'guess' }; /** more than can be asked for */ cut?: boolean; /** its publisher doesn't let it be shown */ withheld?: boolean }
-export type Entry = { work: Work; from: 'openalex' | 'semantic'; at: number; lists: Partial<Record<`${Which} ${Order}`, Page>> }
+export type Entry = { work: Work; /** pdf: OpenAlex didn't know it, its list of references was read from its PDF (related-pdf.ts) */ from: 'openalex' | 'semantic' | 'pdf'; at: number; lists: Partial<Record<`${Which} ${Order}`, Page>> }
 /** A paper to ask about: one of the library's, or one found */
 export type Source = { item: Item } | { work: Work }
 
@@ -40,15 +41,15 @@ export class Trouble extends Error {
 
 // ---- OpenAlex
 const SITE = 'https://api.openalex.org', EACH = 50, MOST = 10_000
-const FIELDS = 'id,doi,display_name,publication_year,type,cited_by_count,primary_location,locations,authorships,topics,keywords,referenced_works'
-type Raw = Record$ & {
+export const FIELDS = 'id,doi,display_name,publication_year,type,cited_by_count,primary_location,locations,authorships,topics,keywords,referenced_works'
+export type Raw = Record$ & {
   id: string; display_name?: string | null; cited_by_count?: number
   authorships?: { author?: { display_name?: string } }[]; topics?: { id: string; display_name: string; field?: { display_name: string } }[]; keywords?: { display_name: string }[]; referenced_works?: string[]
 }
 const plain = (s = '') => s.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim()
 /** A work as of this edition of it */
 const asOf = (w: Work, e: Edition, own: string): Work => ({ ...w, year: e.year, venue: e.venue, kind: e.kind, doi: e.doi, url: e.doi ? `https://doi.org/${e.doi}` : e.url || w.url, ...(own && own.toLowerCase() !== e.doi.toLowerCase() && { record: own }) })
-function fromOpenAlex(w: Raw): Work {
+export function fromOpenAlex(w: Raw): Work {
   const own = (w.doi ?? '').replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, ''), id = w.id.split('/').at(-1)!
   return asOf({
     id, title: plain(w.display_name ?? ''), authors: (w.authorships ?? []).slice(0, 30).map((a) => a.author?.display_name ?? '').filter(Boolean), people: w.authorships?.length ?? 0,
@@ -60,7 +61,7 @@ function fromOpenAlex(w: Raw): Work {
 /** Questions left for today, as last told (a list is one, a search by title ten) */
 let left = 1000
 /** What OpenAlex says to a question; null: it has none such */
-async function openAlex<T>(path: string, signal: AbortSignal): Promise<T | null> {
+export async function openAlex<T>(path: string, signal: AbortSignal): Promise<T | null> {
   for (let n = 1; ; n++) {
     signal.throwIfAborted()
     if (!navigator.onLine) throw new Trouble('offline')
@@ -78,7 +79,7 @@ async function openAlex<T>(path: string, signal: AbortSignal): Promise<T | null>
     await new Promise((r) => setTimeout(r, 1200))
   }
 }
-const asFound = (w: Work): Found => ({ source: 'semantic', title: w.title, authors: w.authors.map((name) => ({ name, family: name.replace(/\s+(?:jr|sr|ii+)\.?$/i, '').split(/\s+/).at(-1)! })), year: w.year, venue: w.venue, kind: w.doi.toLowerCase().startsWith('10.48550/arxiv') ? 'arxiv' : w.kind, doi: w.doi, url: w.url, updates: [] })
+const asFound = (w: Work): Found => ({ source: 'semantic', title: w.title, authors: w.authors.map((name) => ({ name, family: familyOf(name) })), year: w.year, venue: w.venue, kind: w.doi.toLowerCase().startsWith('10.48550/arxiv') ? 'arxiv' : w.kind, doi: w.doi, url: w.url, updates: [] })
 export { asFound }
 
 // ---- a paper's other editions, in records of their own
@@ -171,7 +172,9 @@ async function inOpenAlex(s: Source, signal: AbortSignal): Promise<Work | null> 
   }
   const words = title.replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
   if (letters(title).length < 6) return null
-  const some = (await openAlex<{ results: Raw[] }>(`/works?filter=title.search:${encodeURIComponent(words)}&sort=cited_by_count:desc&per-page=8&select=${FIELDS}`, signal))?.results.map(fromOpenAlex) ?? []
+  const look = async (w: string) => (await openAlex<{ results: Raw[] }>(`/works?filter=title.search:${encodeURIComponent(w)}&sort=cited_by_count:desc&per-page=8&select=${FIELDS}`, signal))?.results.map(fromOpenAlex) ?? []
+  let some = await look(words)
+  if (!some.length && parted(words)) some = await look(parted(words).replace(/-/g, ' '))
   if ('work' in s) return some.find((w) => letters(w.title) === letters(title) && (!w.year || !s.work.year || Math.abs(w.year - s.work.year) < 3)) ?? null
   const ref = referenceOf(s.item)
   return some.find((w) => { const fit = fits(ref, asFound(w)); return fit.title === 'same' && isIt(fit, ref) && fit.year !== false }) ?? null
@@ -215,6 +218,11 @@ async function findNow(s: Source, name: { doi: string; title: string }, known: s
       trouble ??= e
       if (e instanceof Trouble && e.why === 'offline') break
     }
+  }
+  // (not known there: its list of references, from its PDF, if it has one)
+  if ((!trouble || (trouble instanceof Trouble && trouble.why === 'unknown')) && 'item' in s && s.item.files.some((f) => /\.pdf$/i.test(f.name))) {
+    const { fromPdf } = await import('./related-pdf'), entry = await fromPdf(s.item, signal).catch(() => null)
+    if (entry) return entry
   }
   throw trouble ?? new Trouble('unknown')
 }

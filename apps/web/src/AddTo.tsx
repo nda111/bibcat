@@ -11,7 +11,7 @@ import { Spinner } from '@corecat/ui/components/spinner'
 import { transitions } from '@corecat/ui/motion'
 import { sharedWithOthers, useShareLive } from '@corecat/ui/share'
 import { cn } from 'cn'
-import { Folder, FolderPlus, Library, Plus, Users } from 'lucide-react'
+import { Check, Folder, FolderPlus, Library, Plus, Users } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { FadeText } from './FadeText'
@@ -30,9 +30,13 @@ const KEPT = 'bibcat:add-to'
 const lastChoice = (): string[] | null => { try { const all: unknown = JSON.parse(localStorage.getItem(KEPT) ?? 'null'); return Array.isArray(all) ? all.filter((x): x is string => typeof x === 'string') : null } catch { return null } }
 const keepChoice = (ids: string[]) => { try { localStorage.setItem(KEPT, JSON.stringify(ids)) } catch { /* not allowed: not kept */ } }
 
+/** The last choice, of those still there */
+export const lastPlaces = (library: { collections: Map<string, Collection> }) => (lastChoice() ?? []).filter((id) => { const c = library.collections.get(id); return c && roleOf(c.share) !== 'viewer' })
+
 export type Where = { collections: string[]; made: Collection[] }
-/** `what`: what's added, in words, how many, and how many of them the library has already (null: not asking); `first`: ticked when nothing was chosen before */
-export function AddToDialog({ what: given, first, onAdd, onClose }: { what: { title: string; n: number; there: number } | null; first: string[]; onAdd: (where: Where) => Promise<void>; onClose: () => void }) {
+/** `what`: what's added, in words, how many, and how many of them the library has already (null: not asking); `first`: ticked when nothing was chosen before;
+ *  `now`: only the place is being chosen, for works added a step on (Offered.tsx), and this is how it's chosen now */
+export function AddToDialog({ what: given, first, now: chosen, onAdd, onClose }: { now?: Where; what: { title: string; n: number; there: number } | null; first: string[]; onAdd: (where: Where) => Promise<void>; onClose: () => void }) {
   const what = useHeld(given), opened = useRef(0), was = useRef(false)
   if (!!given !== was.current) { was.current = !!given; if (given) opened.current++ }
   const escape = useRef<() => boolean>(() => false)
@@ -42,18 +46,18 @@ export function AddToDialog({ what: given, first, onAdd, onClose }: { what: { ti
         data-add-to className="max-h-[calc(100dvh-2rem)] sm:max-w-md" onEscapeKeyDown={(e) => { if (escape.current()) e.preventDefault() }}
         onOpenAutoFocus={(e) => { e.preventDefault(); const box = e.currentTarget as HTMLElement; (box.querySelector<HTMLElement>('[data-to-row][aria-checked=true]') ?? box.querySelector<HTMLElement>('[data-to-row]'))?.focus() }}
       >
-        {what && <Choice key={opened.current} what={what} first={first} escape={escape} onAdd={onAdd} onClose={onClose} />}
+        {what && <Choice key={opened.current} what={what} first={first} now={chosen} escape={escape} onAdd={onAdd} onClose={onClose} />}
       </DialogContent>
     </Dialog>
   )
 }
 
-function Choice({ what, first, escape, onAdd, onClose }: { what: { title: string; n: number; there: number }; first: string[]; escape: React.RefObject<() => boolean>; onAdd: (where: Where) => Promise<void>; onClose: () => void }) {
+function Choice({ what, first, now: before, escape, onAdd, onClose }: { now?: Where; what: { title: string; n: number; there: number }; first: string[]; escape: React.RefObject<() => boolean>; onAdd: (where: Where) => Promise<void>; onClose: () => void }) {
   const library = useLibrary(), shares = useShareLive(live).rows
-  const [made, setMade] = useState<Collection[]>([]), [naming, setNaming] = useState<string | null>(null), [busy, setBusy] = useState(false)
+  const [made, setMade] = useState<Collection[]>(before?.made ?? []), [naming, setNaming] = useState<string | null>(null), [busy, setBusy] = useState(false)
   // (those one may only read aren't offered)
   const all = [...library.collections.values()].filter((c) => roleOf(c.share) !== 'viewer')
-  const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set((lastChoice() ?? first).filter((id) => all.some((c) => c.id === id))))
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set((before?.collections ?? lastChoice() ?? first).filter((id) => [...all, ...made].some((c) => c.id === id))))
   const list = useRef<HTMLDivElement>(null), field = useRef<HTMLInputElement>(null)
   const everyone = [...all, ...made.filter((c) => c.id !== naming)], there = new Set(everyone.map((c) => c.id))
   const under = (parent: string | null, depth: number): { c: Collection; depth: number }[] => everyone.filter((c) => (c.parent && there.has(c.parent) ? c.parent : null) === parent).sort(byRank).flatMap((c) => [{ c, depth }, ...under(c.id, depth + 1)])
@@ -132,9 +136,9 @@ function Choice({ what, first, escape, onAdd, onClose }: { what: { title: string
       <DialogFooter>
         <Button variant="outline" onClick={onClose}>{t('cancel')}</Button>
         <Button data-to-ok disabled={busy || nothing || !!naming} onClick={() => void add()} className="min-w-0 max-sm:w-full">
-          {busy ? <Spinner /> : <Plus />}
+          {busy ? <Spinner /> : before ? <Check /> : <Plus />}
           {/* (its words fade from one to the next, and its width glides: Cancel beside it goes along) */}
-          <ChangingWord text={!chosen.length ? t('toAddLibrary', { n: String(what.n - what.there) }) : chosen.length === 1 ? t('toAddOne', { n: String(what.n), name: chosen[0]!.name.length > 22 ? `${chosen[0]!.name.slice(0, 20)}…` : chosen[0]!.name }) : t('toAddMany', { n: String(what.n), m: String(chosen.length) })} />
+          <ChangingWord text={before ? t('toHere') : !chosen.length ? t('toAddLibrary', { n: String(what.n - what.there) }) : chosen.length === 1 ? t('toAddOne', { n: String(what.n), name: chosen[0]!.name.length > 22 ? `${chosen[0]!.name.slice(0, 20)}…` : chosen[0]!.name }) : t('toAddMany', { n: String(what.n), m: String(chosen.length) })} />
         </Button>
       </DialogFooter>
     </>

@@ -12,14 +12,21 @@
   that collection's references have (and only through bibcat: the rest of its files aren't theirs to see);
 - references sent from one account to another: corecat's app mail (/api/bibcat/mail/send, { works }: corecat 1.3.0), added to the
   library only as the one they're sent to chooses (in the mailbox);
-- `add` on the bus ({works: CSL-JSON[]}: references put in the library, pdfcat's), answered by a bibcat page of the account's
-  (through the hub): the server only passes it on;
-- a bibcat-server 0.1's PDFs moved in (from_1x; corecat's migrate moves its accounts and the synced library).
+- `add-once` on the bus (and `add`, an older pdfcat's) ({works: CSL-JSON[], key, into, made}: references put in the library, pdfcat's, once for each key) and
+  `collections` (those they can be put in), answered by a bibcat page of the account's (through the hub): the server only passes
+  them on, to every page open (apps/web/src/added.ts);
+- a bibcat-server 0.1's PDFs moved in (from_1x; corecat's migrate moves its accounts and the synced library);
+- OpenReview asked for a title, for the reference check (/api/bibcat/openreview): OpenReview answers only its own site's pages, so a
+  signed-in account's page asks through its server. Only the title is sent there, by the server.
+- a paper's free PDF as it was published, for "Find PDF", from the few proceedings that let no page fetch theirs (PAPER_HOSTS):
+  /api/bibcat/cvf (where CVF has a paper of CVPR, ICCV or WACV) and /api/bibcat/paper (the PDF itself, passed on). No other address is
+  ever fetched, and nothing of the account is sent.
 
 It carries bibcat's pages too (web/, put in the wheel by hatch_build.py), for a server's own site (corecat's site.py)."""
 import hashlib
 import json
 import mimetypes
+import os
 import re
 import time
 import secrets
@@ -56,7 +63,7 @@ def _web():
 MAX_FILE = 512 * 1024 * 1024
 FILE_NAME = re.compile(r'^[0-9a-f]{64}$')
 
-app = App(name='bibcat', version=_version(), caps=['add'], sync=True, corecat='>=1.6,<2', web=_web(), repo='nda111/bibcat', picks=True)
+app = App(name='bibcat', version=_version(), caps=['add', 'add-once', 'collections'], sync=True, corecat='>=1.6,<2', web=_web(), repo='nda111/bibcat', picks=True)
 
 # (bibcat 2.0's first try at mail, before corecat 1.3.0 had it: made by a step already run on servers that tried it, then gone. Steps are
 # never taken away: the server counts them)
@@ -570,3 +577,276 @@ def count(snap, changes):
     here = [i for i in items.values() if not i.get('trashed')]
     return {'references': len(here), 'in the trash': len(items) - len(here), 'collections': len(colls),
             'attached PDFs': sum(len(i.get('files') or []) for i in here)}
+
+
+# ---- OpenReview, for the reference check (a page can't ask it itself: it answers only openreview.net's pages)
+# It has two: the newer has what came since about 2023 (and older works put in since), the older one the conferences before (ICLR 2013 to 2023)
+_OR_TEST = os.environ.get('BIBCAT_OPENREVIEW_URL')  # (another address for both, only for tests)
+OPENREVIEW = _OR_TEST or 'https://api2.openreview.net/notes/search'
+OPENREVIEW_OLDER = _OR_TEST or 'https://api.openreview.net/notes/search'
+_OR_MINUTE = {'newer': 20, 'older': 5}  # (questions a minute, as each allows)
+_OR_KEPT, _OR_SINCE = 24 * 3600, 2024  # (answers kept a day; from this year on, nothing new is in the older one)
+_or_lock, _or_asked, _or_known = threading.Lock(), {'newer': [], 'older': []}, {}  # (when each was asked; (which, title) -> when, works)
+
+
+def _or_get(which: str, params: dict) -> tuple[int, dict]:
+    """OpenReview's search asked (the standard library's: nothing more installed); its status and its answer"""
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+    q = urllib.request.Request(f'{OPENREVIEW if which == "newer" else OPENREVIEW_OLDER}?{urllib.parse.urlencode(params)}', headers={'User-Agent': 'bibcat-server', 'Accept': 'application/json'})
+    try:
+        with urllib.request.urlopen(q, timeout=10) as r:
+            return r.status, json.loads(r.read() or b'{}')
+    except urllib.error.HTTPError as e:
+        return e.code, {}
+
+
+def _value(c: dict, key: str):
+    v = c.get(key)
+    return v.get('value') if isinstance(v, dict) else v
+
+
+def _or_work(n: dict) -> dict | None:
+    """One of its notes as the check reads a work: title, people, year, venue, and where it is"""
+    c = n.get('content') or {}
+    title = _value(c, 'title')
+    if not isinstance(title, str) or not title.strip():
+        return None
+    venue = _value(c, 'venue') or ''
+    years = re.findall(r'\b(?:19|20)\d\d\b', venue)
+    when = n.get('pdate') or n.get('odate') or n.get('cdate')
+    year = int(years[-1]) if years else (time.gmtime(when / 1000).tm_year if isinstance(when, (int, float)) else None)
+    html = _value(c, 'html') or ''
+    doi = re.sub(r'^https?://(?:dx\.)?doi\.org/', '', html) if re.match(r'^https?://(?:dx\.)?doi\.org/10\.', html or '') else ''
+    authors = [a for a in (_value(c, 'authors') or []) if isinstance(a, str)]
+    return {'id': n.get('forum') or n.get('id'), 'title': title.strip(), 'authors': authors, 'year': year, 'venue': venue, 'venueid': _value(c, 'venueid') or '', 'doi': doi}
+
+
+def _or_turn(which: str):
+    """One more question to it, if it allows one now; else 429 with how many seconds until it does (`wait`: the page asks again then, as
+    the hub waits only so long for an answer)"""
+    with _or_lock:
+        now, asked = time.monotonic(), _or_asked[which]
+        asked[:] = [t for t in asked if now - t < 61]
+        if len(asked) >= _OR_MINUTE[which]:
+            raise HTTPException(429, {'wait': int(asked[0] + 61 - now) + 1})
+        asked.append(now)
+
+
+def _or_works(which: str, title: str) -> list[dict]:
+    key = (which, title.lower())
+    had = _or_known.get(key)
+    if had and time.time() - had[0] < _OR_KEPT:
+        return had[1]
+    _or_turn(which)
+    try:
+        status, said = _or_get(which, {'term': title, 'type': 'terms', 'content': 'title', 'source': 'forum', 'limit': 8})
+    except (OSError, ValueError):
+        raise HTTPException(502, 'openreview')
+    if status != 200:
+        raise HTTPException(429 if status == 429 else 502, 'openreview')
+    works = [w for w in (_or_work(n) for n in (said.get('notes') or [])) if w]
+    if len(_or_known) > 2000:
+        _or_known.clear()
+    _or_known[key] = (time.time(), works)
+    return works
+
+
+@app.route.get('/openreview')
+async def openreview(user, title: str = '', year: int = 0):
+    """Works OpenReview has of a title, as the check reads them: at most 8 of each of its two. The older one is asked only if the newer has
+    none called so, and the work (cited as of `year`, if known; it isn't sent there) may be old enough. 502: it didn't answer; 429: too many"""
+    title = re.sub(r'\s+', ' ', title).strip()[:300]
+    if len(title) < 4:
+        raise HTTPException(400, 'title')
+
+    def same(a: str):
+        return re.sub(r'[\W_]+', '', a.lower())
+
+    def asked():
+        newer = _or_works('newer', title)
+        if year >= _OR_SINCE or any(same(w['title']) == same(title) for w in newer):
+            return newer
+        return _or_works('older', title) + newer
+    return {'works': await run_in_threadpool(asked)}
+
+
+# ---- A paper's PDF as it was published, for "Find PDF" (these sites let no page fetch theirs)
+PAPER_HOSTS = {'openaccess.thecvf.com', 'aclanthology.org', 'proceedings.neurips.cc', 'papers.nips.cc', 'proceedings.mlr.press'}
+CVF_SINCE = {'CVPR': 2013, 'ICCV': 2013, 'WACV': 2020}
+MAX_PAPER, MAX_LIST = 100 * 1024 * 1024, 40 * 1024 * 1024
+_PAPERS_MINUTE = 20  # (an account's, of both routes)
+_paper_lock, _paper_asked, _paper_now = threading.Lock(), {}, threading.BoundedSemaphore(4)
+_cvf_lock, _cvf_known, _CVF_KEPT = threading.Lock(), {}, 24 * 3600  # ((conference, year) -> when, its papers)
+
+
+def _paper_at(url: str) -> str:
+    """The address, if it's one that may be fetched: https, at one of PAPER_HOSTS, nothing else in it; else ValueError"""
+    from urllib.parse import urlsplit
+    u = urlsplit(url)
+    if u.scheme != 'https' or u.netloc.lower() not in PAPER_HOSTS or not u.path.startswith('/') or re.search(r'[\s\\\x00-\x1f\x7f]', url):
+        raise ValueError('not an address papers are fetched from')
+    return url
+
+
+def _paper_open(url: str, timeout: float):
+    """One address asked, no redirect followed: (status, where it leads, what can be read)"""
+    import urllib.error
+    import urllib.request
+
+    class Stay(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k):
+            return None
+    q = urllib.request.Request(url, headers={'User-Agent': 'bibcat-server'})
+    try:
+        r = urllib.request.build_opener(Stay).open(q, timeout=timeout)
+        return r.status, '', r
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers.get('Location') or '', e
+
+
+def _paper_get(url: str, limit: int, seconds: float, pdf: bool = False):
+    """What's at an address, in a file of its own (its start), with its size. Each redirect is checked as the address was. ValueError: not
+    allowed, too big, or not a PDF where one's wanted; OSError: it didn't come; LookupError: there's none"""
+    import http.client
+    import tempfile
+    from urllib.parse import urljoin
+    end = time.monotonic() + seconds
+    for _ in range(5):
+        status, to, r = _paper_open(_paper_at(url), min(15, seconds))
+        with r:
+            if status in (301, 302, 303, 307, 308) and to:
+                url = urljoin(url, to)
+                continue
+            if status in (404, 410):
+                raise LookupError(url)
+            if status != 200:
+                raise OSError(f'{status}')
+            out, size = tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024), 0
+            try:
+                while chunk := r.read(64 * 1024):
+                    if pdf and not size and b'%PDF-' not in chunk[:1024]:
+                        raise ValueError('not a PDF')
+                    size += len(chunk)
+                    if size > limit:
+                        raise ValueError('too big')
+                    if time.monotonic() > end:
+                        raise TimeoutError('too slow')
+                    out.write(chunk)
+                if pdf and not size:
+                    raise ValueError('not a PDF')
+            except http.client.HTTPException as e:
+                out.close()
+                raise OSError(str(e))
+            except BaseException:
+                out.close()
+                raise
+            out.seek(0)
+            return out, size
+    raise OSError('led on and on')
+
+
+def _paper_turn(uid):
+    """One more for the account, if it hasn't had a minute's worth; else 429"""
+    with _paper_lock:
+        now = time.monotonic()
+        asked = _paper_asked[uid] = [t for t in _paper_asked.get(uid, ()) if now - t < 60]
+        if len(asked) >= _PAPERS_MINUTE:
+            raise HTTPException(429, {'wait': int(asked[0] + 60 - now) + 1})
+        asked.append(now)
+
+
+def _plain(a: str) -> str:
+    import unicodedata
+    return re.sub(r'[\W_]+', '', ''.join(c for c in unicodedata.normalize('NFKD', a) if not unicodedata.combining(c)).lower())
+
+
+def _cvf_papers(page: str, at: str) -> dict:
+    """The papers in one of CVF's lists: title (its letters) -> [(its authors' letters, its PDF's address)]"""
+    from html import unescape
+    from urllib.parse import urljoin
+    out = {}
+    for part in page.split('<dt class="ptitle">')[1:]:
+        title, pdf = re.search(r'<a href="[^"]*">(.*?)</a>', part, re.S), re.search(r'href="([^"]+_paper\.pdf)"', part)
+        if title and pdf:
+            who = ' '.join(re.findall(r'name="query(?:_author)?" value="([^"]*)"', part))
+            out.setdefault(_plain(unescape(re.sub(r'<[^>]+>', '', title[1]))), []).append((_plain(unescape(who)), urljoin(at, unescape(pdf[1]))))
+    return out
+
+
+def _cvf_list(conf: str, year: int) -> dict:
+    """The papers of a conference's year, kept a day. In some years they're all on its page, in some on a page of all its days
+    (?day=all), in some only day by day"""
+    from urllib.parse import urljoin
+    with _cvf_lock:  # (one list read at a time: they're megabytes)
+        had = _cvf_known.get((conf, year))
+        if had and time.time() - had[0] < _CVF_KEPT:
+            return had[1]
+        base, end = f'https://openaccess.thecvf.com/{conf}{year}', time.monotonic() + 26  # (the hub waits 30 seconds for an answer)
+
+        def read(at):
+            left = end - time.monotonic()
+            if left <= 0:
+                raise TimeoutError('too slow')
+            f, _ = _paper_get(at, MAX_LIST, left)
+            with f:
+                return f.read().decode('utf-8', 'replace')
+        try:
+            first = read(base)
+            papers = _cvf_papers(first, base)
+            days = sorted(set(re.findall(r'href="([^"]*\?day=\d{4}-\d\d-\d\d)"', first)))[:7]
+            if not papers and 'day=all' in first:
+                papers = _cvf_papers(read(f'{base}?day=all'), base)
+            if not papers:
+                for day in days:
+                    for k, v in _cvf_papers(read(urljoin(base, day)), base).items():
+                        papers.setdefault(k, []).extend(v)
+        except LookupError:
+            papers = {}  # (not held that year, or not yet there)
+        if len(_cvf_known) >= 12:
+            _cvf_known.pop(min(_cvf_known, key=lambda k: _cvf_known[k][0]))
+        _cvf_known[(conf, year)] = (time.time(), papers)
+        return papers
+
+
+@app.route.get('/cvf')
+def cvf(user, title: str = '', first: str = '', conf: str = '', year: int = 0):
+    """Where CVF has the PDF of a paper of this title, by this first author (a surname), in a conference's year: {pdf: its address, or null}"""
+    if conf not in CVF_SINCE or not CVF_SINCE[conf] <= year <= time.gmtime().tm_year + 1 or len(_plain(title)) < 4:
+        return {'pdf': None}
+    _paper_turn(user['id'])
+    try:
+        there = _cvf_list(conf, year).get(_plain(title), [])
+    except (OSError, ValueError) as e:
+        print(f'bibcat: CVF, {conf} {year}: {e}')
+        raise HTTPException(502, 'cvf')
+    return {'pdf': next((pdf for who, pdf in there if _plain(first) in who), None)}
+
+
+@app.route.get('/paper')
+def paper(user, url: str = ''):
+    """A paper's PDF from one of PAPER_HOSTS, passed on. 400: not an address there; 404: none there; 502: it didn't come, or isn't a PDF"""
+    try:
+        _paper_at(url)
+    except ValueError:
+        raise HTTPException(400, 'url')
+    _paper_turn(user['id'])
+    if not _paper_now.acquire(blocking=False):
+        raise HTTPException(429, {'wait': 5})
+    try:
+        f, size = _paper_get(url, MAX_PAPER, 80, pdf=True)
+    except LookupError:
+        raise HTTPException(404)
+    except (OSError, ValueError) as e:
+        print(f'bibcat: a paper not fetched: {e}')
+        raise HTTPException(502, 'paper')
+    finally:
+        _paper_now.release()
+
+    def read():
+        with f:
+            while chunk := f.read(256 * 1024):
+                yield chunk
+    media_type, headers = as_pdf()
+    return StreamingResponse(read(), media_type=media_type, headers={**headers, 'Cache-Control': 'no-store', 'Content-Length': str(size)})

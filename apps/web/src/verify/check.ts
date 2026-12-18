@@ -1,7 +1,8 @@
 // One reference looked up, and what came of it
-import { differences, fits, isGood, isIt, letters, score, script, takenBack, type Difference, type Fit, type Found, type SourceId } from './compare'
+import { differences, fits, isGood, isIt, letters, outIn, score, script, takenBack, type Difference, type Fit, type Found, type SourceId } from './compare'
 import type { Kind, Reference } from './list'
-import { bySearch, byDoi, Unanswered } from './lookup'
+import { knownVenue, otherVenue } from './venues'
+import { bySearch, byDoi, openReviewHere, parted, Unanswered } from './lookup'
 
 /** In the order they're to be looked at */
 export const VERDICTS = ['retracted', 'differs', 'missing', 'unsure', 'confirmed'] as const
@@ -20,6 +21,10 @@ export type Checked = {
   why?: 'failed' | 'kind' | /** a web page or a program: not looked for */ 'web' | /** its title couldn't be read */ 'untitled' | /** its DOI's work is called something in another language only */ 'language'
   /** there's a correction to it */
   corrected?: boolean
+  /** it's cited as its preprint, and came out here */
+  published?: string
+  /** what it was checked by (RULES; none: before bibcat 2.3) */
+  rules?: number
   /** a book whose edition it's cited in isn't there: the one that is */
   edition?: number
   /** who had an answer, and who didn't give one */
@@ -35,7 +40,10 @@ export const remember = (text: string, result: Checked) => { if (result.why !== 
 const SELDOM: Kind[] = ['web', 'software', 'thesis', 'report'] // (what's in none of them as a rule)
 const FROM_DATACITE = /^10\.(?:48550|5281|6084|17605|5061|7910)\//
 
-export async function check(ref: Reference, signal: AbortSignal): Promise<Checked> {
+/** Counted up as a check says something else of the same reference: what an older one said is looked up again */
+export const RULES = 2
+export const check = async (ref: Reference, signal: AbortSignal): Promise<Checked> => ({ ...(await lookInto(ref, signal)), rules: RULES })
+async function lookInto(ref: Reference, signal: AbortSignal): Promise<Checked> {
   // (a web page, a program, with nothing that's a publication's number: none of them has such; not asked, said so)
   if ((ref.kind === 'web' || ref.kind === 'software') && !ref.doi && !ref.arxiv) return { verdict: 'unsure', why: 'web', differences: [], asked: [], kind: ref.kind }
   const asked = new Map<SourceId, 'found' | 'none' | 'failed'>(), could: { found: Found; fit: Fit }[] = []
@@ -90,15 +98,44 @@ export async function check(ref: Reference, signal: AbortSignal): Promise<Checke
   }
   // By its title (never by the whole entry: more than that isn't sent)
   const { title } = ref, name = (ref.authors.split(/,|;|&|\band\b|\bet al/)[0] ?? '').trim()
-  if (letters(title).length > 3) for (const source of ['crossref', 'datacite', 'semantic'] as const) {
-    if (source === 'semantic' && (ref.kind === 'web' || ref.kind === 'software')) break // (it has none, and takes its time)
+  // (OpenReview last, and only through one's own server: conference papers without a DOI that the others don't have)
+  if (letters(title).length > 3) for (const source of ['crossref', 'datacite', 'semantic', ...(openReviewHere() ? ['openreview'] : [])] as SourceId[]) {
+    if ((source === 'semantic' || source === 'openreview') && (ref.kind === 'web' || ref.kind === 'software')) break // (it has none, and takes its time)
     if (good() || could.some((c) => c.fit.title === 'near' && id && c.fit.by < 0.72)) break
     // (who has most of what comes out, then who has arXiv, then who has proceedings without DOIs)
-    const some = await from(source, () => bySearch[source]({ title, name, broken: ref.broken }, signal))
+    const some = await from(source, () => bySearch[source]({ title, name, broken: ref.broken, year: ref.year }, signal))
     if (some) take(source, some)
   }
 
-  const best = could.sort((a, b) => score(b.fit) - score(a.fit))[0], list = () => [...asked].map(([source, answer]) => ({ source, answer }))
+  // (nothing by the title as it's written: its words run together, parted)
+  const apart = could.length ? '' : parted(title)
+  if (apart) for (const source of ['crossref', 'semantic', 'datacite', ...(openReviewHere() ? ['openreview'] : [])] as SourceId[]) {
+    if (could.length) break
+    const some = await from(source, () => bySearch[source]({ title: apart, name, broken: [], year: ref.year }, signal))
+    if (some) take(source, some)
+  }
+  // (cited as out somewhere, and found only as a preprint: OpenReview may know how it went there)
+  if (openReviewHere() && !asked.has('openreview') && could.length && could.every((c) => c.found.kind === 'arxiv' || c.found.kind === 'preprint') && ref.venue && !/arxiv|\bcorr\b/i.test(ref.venue)) {
+    const some = await from('openreview', () => bySearch.openreview({ title: could[0]!.found.title, name, broken: [], year: ref.year }, signal))
+    if (some) take('openreview', some.filter((f) => f.kind !== 'arxiv'))
+  }
+
+  // (found only as a preprint: whether it came out somewhere, a conference's or a journal's record of it. Its number leads to arXiv's alone)
+  const early = (f: Found) => (f.kind === 'arxiv' || f.kind === 'preprint') && !f.status, isOut = (f: Found) => f.kind === 'conference' || f.kind === 'journal'
+  if (could.length && could.every((c) => early(c.found)) && letters(could[0]!.found.title).length > 7) for (const source of ['crossref', 'semantic'] as const) {
+    const some = await from(source, () => bySearch[source]({ title: could[0]!.found.title, name, broken: [], year: ref.year }, signal))
+    if (some && take(source, some.filter((f) => { const fit = fits(ref, f); return isOut(f) && isGood(fit) && fit.first === true })).length) break
+  }
+
+  // (of two as good: one that came out, the earliest; then one that's said how it went, then a preprint)
+  const told = (f: Found) => (f.status ? 0.2 : f.kind === 'arxiv' || f.kind === 'preprint' ? 0 : 0.3 - Math.max(0, (f.year ?? 2100) - 1900) * 0.0004)
+  could.sort((a, b) => score(b.fit) + told(b.found) - score(a.fit) - told(a.found))
+  let best = could[0] && early(could[0].found) ? could.find((c) => isOut(c.found) && isGood(c.fit)) ?? could[0] : could[0], list = () => [...asked].map(([source, answer]) => ({ source, answer }))
+  // (found in another place than it's cited in, and there's a record of it there too: that one's meant; but where it's cited by the DOI of the
+  // first, that's still its record, and its venue isn't said to be another)
+  const there = best && otherVenue(ref.venue, best.found.venue) ? could.find((c) => isOut(c.found) && isGood(c.fit) && knownVenue(c.found.venue)?.name === knownVenue(ref.venue)?.name && !otherVenue(ref.venue, c.found.venue)) : undefined
+  const byItsDoi = !!there && !!ref.doi && best!.found.doi.toLowerCase() === ref.doi.toLowerCase()
+  if (there && !byItsDoi) best = there
   if (!best && other) return { verdict: takenBack(other) ? 'retracted' : 'unsure', why: 'language', found: other, differences: [], asked: list(), kind: ref.kind }
   if (!best) {
     const failed = list().some((a) => a.answer === 'failed'), seldom = SELDOM.includes(ref.kind) || (ref.kind === 'book' && !id) // (books without a DOI: seldom there either)
@@ -113,9 +150,10 @@ export async function check(ref: Reference, signal: AbortSignal): Promise<Checke
   const gone = takenBack(found) ?? could.filter((c) => isGood(c.fit)).map((c) => takenBack(c.found)).find(Boolean)
   // (years and names may be another version's of the same work)
   const fit: Fit = { ...best.fit, year: could.some((c) => c.fit.title === 'same' && c.fit.first !== false && c.fit.year) ? true : best.fit.year, authors: could.some((c) => c.fit.title === 'same' && c.fit.authors) ? true : best.fit.authors }
-  const different = [...differences(ref, found, fit), ...idWrong(ref, wrongId, found)]
+  const different = [...differences(ref, found, fit).filter((d) => d.field !== 'venue' || !byItsDoi), ...idWrong(ref, wrongId, found)]
   return {
     verdict: gone ? 'retracted' : different.length ? 'differs' : 'confirmed', found, differences: different, wrongId, corrected: found.updates.some((u) => /correct|errat|corrig/i.test(u.type)), asked: list(), kind: ref.kind === 'other' ? found.kind : ref.kind,
+    ...(ref.arxiv && isOut(found) && (!ref.venue || /arxiv|\bcorr\b/i.test(ref.venue)) && { published: outIn(found) }),
     ...(fit.year === null && found.year && ref.year && Number(ref.year) > found.year + 1 ? { edition: found.year } : {}),
   }
 }

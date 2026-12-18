@@ -2,7 +2,7 @@
 import { LANGS, tIn, type Lang, type TextKey } from '../i18n'
 import { authorsOf, outIn } from './compare'
 import { VERDICTS, type Verdict } from './check'
-import { SOURCES } from './lookup'
+import { SOURCES, sourceNames } from './lookup'
 import type { Item } from '../library'
 import { remarksOn, referenceOf } from './reference'
 import { checkedOf } from './store'
@@ -38,7 +38,7 @@ export function reportOf(items: Item[], name: string, lang: Lang): ReportData {
   })
   const last = Math.max(0, ...done.map(([, k]) => k.at))
   return {
-    lang, t, title: t('refReport'), name, version: __VERSION__, all, sources: Object.values(SOURCES).map((s) => s.name).join(', '), when: new Date(last || Date.now()).toLocaleString(lang === 'ko' ? 'ko-KR' : 'en-US', { dateStyle: 'long', timeStyle: 'short' }),
+    lang, t, title: t('refReport'), name, version: __VERSION__, all, sources: sourceNames(), when: new Date(last || Date.now()).toLocaleString(lang === 'ko' ? 'ko-KR' : 'en-US', { dateStyle: 'long', timeStyle: 'short' }),
     counts: VERDICTS.map((verdict) => ({ verdict, n: all.filter((r) => r.verdict === verdict).length })), attention: VERDICTS.filter((v) => v !== 'confirmed').flatMap((v) => all.filter((r) => r.verdict === v)), limits: [t('refLimitMissing'), t('refLimitCited'), t('refLimitDate')],
   }
 }

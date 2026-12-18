@@ -25,11 +25,12 @@ export type Csl = {
   abstract?: string
   [field: string]: unknown
 }
-export type Name = { family?: string; given?: string; literal?: string }
+export type Name = { family?: string; given?: string; literal?: string; 'non-dropping-particle'?: string; 'dropping-particle'?: string }
 /** A file with it, known by what's in it (SHA-256: the same file attached twice is one) */
 /** A file attached: one of the person's own on the server (`node`: in their files, as dbcat shows them), which the reference points at; its
  *  name, size and SHA-256 as they were last seen there. No node: not on a server (yet). The SHA-256 is what this browser's copy is kept by */
-export type Attachment = { hash: string; name: string; size: number; node?: string }
+/** `linked`: its file was in the person's files before it was attached (one of the same content: bibcat made none) */
+export type Attachment = { hash: string; name: string; size: number; node?: string; linked?: true }
 export type Item = {
   id: string
   csl: Csl
@@ -119,7 +120,7 @@ export async function load() {
     const [items, collections] = await Promise.all([all<Item>('items'), all<Collection>('collections')])
     // (what was made meanwhile, before this came: kept, over what was kept)
     now = {
-      items: new Map([...items.filter((i) => !i.refused).map((i) => [i.id, i] as const), ...now.items]),
+      items: new Map([...items.filter((i) => !i.refused).map((i) => [i.id, flatItem(i)] as const), ...now.items]),
       collections: new Map([...collections.filter((c) => !c.stub).map((c) => [c.id, c] as const), ...now.collections]),
       stubs: new Map([...collections.filter((c) => c.stub).map((c) => [c.id, c] as const), ...now.stubs]),
       refused: new Map([...items.filter((i) => i.refused).map((i) => [i.id, i] as const), ...now.refused]),
@@ -128,12 +129,16 @@ export async function load() {
     console.error(e) // (a browser that keeps nothing, as a private window may: for this visit only)
   }
   ready = true
+  mend()
   tell()
 }
 
 // References changed in another browser, just now: when (the list shows them so for a moment: see ItemList). Not what an engine hands
 // over as it catches up (as the page loads, say: corecat's `catchingUp`)
 const fresh = new Map<string, number>()
+// What was deleted for good while this page is open, here or elsewhere: an ask to add it that comes late doesn't bring it back (added.ts)
+const deleted = new Set<string>()
+export const wasDeleted = (id: string) => deleted.has(id)
 export const changedElsewhere = (id: string) => Date.now() - (fresh.get(id) ?? 0) < 1800
 
 // Changes made here go to whoever sends them on (sync.ts), with what each was before (a reference moving between the account's own and a
@@ -170,6 +175,8 @@ function forget(changes: Change[]) {
 }
 /** The last thing done that can be undone, to know whether it's still that */
 export const lastStep = (): unknown => undos.at(-1)
+/** When the last step was made (ms since 1970), 0 if there's none */
+export const lastStepAt = () => undos.at(-1)?.at ?? 0
 export function undo() {
   const step = undos.pop()
   if (!step) return false
@@ -202,7 +209,8 @@ export function apply(changes: Change[], from?: From, how?: { catchingUp: boolea
   const before = changes.map((c) => ((c.kind === 'item' ? now.items : c.value?.stub ? now.stubs : now.collections) as Map<string, Item | Collection>).get(c.id) ?? (c.kind === 'collection' ? now.stubs.get(c.id) : undefined) ?? null)
   const items = new Map(now.items), collections = new Map(now.collections), stubs = new Map(now.stubs), refused = new Map(now.refused)
   for (const c of changes) {
-    if (c.kind === 'item') { const [to, not] = c.value?.refused ? [refused, items] : [items, refused]; not.delete(c.id); if (c.value) to.set(c.id, c.value); else to.delete(c.id); continue }
+    if (c.value) deleted.delete(c.id); else deleted.add(c.id)
+    if (c.kind === 'item') { const [to, not] = c.value?.refused ? [refused, items] : [items, refused]; not.delete(c.id); if (c.value) to.set(c.id, flatItem(c.value)); else to.delete(c.id); continue }
     if (c.value?.stub) { stubs.set(c.id, c.value); collections.delete(c.id); continue }
     stubs.delete(c.id)
     if (c.value) collections.set(c.id, c.value)
@@ -236,7 +244,8 @@ export function replace(items: Item[], collections: Collection[]) {
  *  PDFs, and no undo history (which held them too) */
 export async function clearHere() {
   undos.length = 0; redos.length = 0; stepsChanged()
-  fresh.clear()
+  fresh.clear(); deleted.clear()
+  try { localStorage.removeItem('bibcat:added') } catch { /* not allowed: none kept */ } // (added.ts)
   now = { items: new Map(), collections: new Map(), stubs: new Map(), refused: new Map() }
   tell()
   await write(['items', 'collections', 'files'], (tx) => { for (const s of ['items', 'collections', 'files'] as const) tx.objectStore(s).clear() })
@@ -357,12 +366,42 @@ export function removeCollection(id: string) {
 
 /** What's kept of a reference: CSL-JSON without what's empty, and without its id (the item's is the one) */
 export function clean(csl: Csl): Csl {
-  const out: Csl = { type: csl.type || 'article-journal' }
-  for (const [k, v] of Object.entries(csl)) {
+  const out: Csl = { type: KINDS_OF[csl.type] ?? (csl.type || 'article-journal') }
+  for (const [k, v] of Object.entries(flat(csl))) {
     if (k === 'id' || k === '_graph' || k === 'citation-key' || v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) continue
     out[k] = v
   }
   return out
+}
+// CSL's fields that are lists (people; and keywords' "categories"): every other is one piece of text
+const LISTS = new Set(['author', 'editor', 'translator', 'container-author', 'collection-editor', 'composer', 'director', 'editorial-director', 'illustrator', 'interviewer', 'original-author', 'recipient', 'reviewed-author', 'chair', 'compiler', 'contributor', 'curator', 'executive-producer', 'guest', 'host', 'narrator', 'organizer', 'performer', 'producer', 'script-writer', 'series-creator', 'categories'])
+/** Crossref's kinds that aren't CSL's words, as CSL has them */
+const KINDS_OF: Record<string, string> = {
+  'journal-article': 'article-journal', 'proceedings-article': 'paper-conference', 'posted-content': 'article', 'book-chapter': 'chapter', 'book-section': 'chapter', 'book-part': 'chapter', 'book-track': 'chapter',
+  monograph: 'book', 'edited-book': 'book', 'reference-book': 'book', 'book-set': 'book', 'book-series': 'book', proceedings: 'book', 'proceedings-series': 'book', dissertation: 'thesis', 'reference-entry': 'entry', 'report-component': 'report', 'report-series': 'report',
+  journal: 'periodical', 'journal-issue': 'periodical', 'journal-volume': 'periodical', 'peer-review': 'review', component: 'document', database: 'dataset', other: 'document', grant: 'document',
+}
+/** A reference whose text fields are text, its kind one of CSL's: some arrive as lists (citation-js reads a book's publisher "A and B" as two), which nothing
+ *  that shows them expects. The same one back if there's none such */
+export function flat(csl: Csl): Csl {
+  // (a registry's own word for its kind, which styles don't know: CSL's)
+  let out: Csl | null = KINDS_OF[csl.type] ? { ...csl, type: KINDS_OF[csl.type]! } : null
+  for (const [k, v] of Object.entries(csl)) {
+    // (people written as plain text: one name, as it's written)
+    if (LISTS.has(k) && k !== 'categories' && typeof v === 'string' && v.trim()) { (out ??= { ...csl })[k] = [{ literal: v.trim() }]; continue }
+    if (!Array.isArray(v) || LISTS.has(k) || !v.every((x) => typeof x === 'string' || typeof x === 'number')) continue
+    ;(out ??= { ...csl })[k] = v.join(k === 'publisher' || k === 'institution' ? ' and ' : '; ')
+  }
+  return out ?? csl
+}
+const flatItem = <T extends Item | null | undefined>(i: T): T => { if (!i) return i; const csl = flat(i.csl); if (csl === i.csl) return i; mended.set(i.id, { ...i, csl, modified: Date.now() }); queueMicrotask(mend); return { ...i, csl } as T }
+// (those made right as they were read: written so once, as a change like any other but not a step to undo, so every device has them so)
+const mended = new Map<string, Item>()
+function mend() {
+  if (!mended.size || !ready) return
+  const changes = [...mended.values()].filter((i) => now.items.has(i.id)).map((value): Change => ({ kind: 'item', id: value.id, value }))
+  mended.clear()
+  if (changes.length) apply(changes, 'aside')
 }
 
 // ---- files: kept here as they are, by their hash
@@ -392,8 +431,10 @@ export async function dropUnused() {
 }
 
 // ---- how a reference is told about
-export const nameOf = (n: Name) => n.literal ?? [n.given, n.family].filter(Boolean).join(' ')
-export const familyOf = (n: Name) => n.literal ?? n.family ?? n.given ?? ''
+/** Its family name, with what's of it ("van der Maaten", some of it kept apart, as BibTeX is read) */
+const wholeFamily = (n: Name) => [n['dropping-particle'], n['non-dropping-particle'], n.family].filter(Boolean).join(' ')
+export const nameOf = (n: Name) => n.literal ?? [n.given, wholeFamily(n)].filter(Boolean).join(' ')
+export const familyOf = (n: Name) => n.literal ?? (wholeFamily(n) || (n.given ?? ''))
 export function authorsOf(csl: Csl, most = 3) {
   const names = csl.author ?? csl.editor ?? []
   if (!names.length) return ''
@@ -405,4 +446,15 @@ export function yearOf(csl: Csl) {
   return y ? String(y) : ''
 }
 /** All of what can be searched for, in one line */
+const HYPHENS = /[\u00ad\u2010-\u2015\u2212-]+/g
+/** Whether each word is somewhere in a text (both in small letters), hyphens or not: "selfslimmed", "self slimmed" and "self-slimmed" are one */
+export function hasWords(text: string, words: string[]) {
+  let joined: string | null = null
+  return words.every((w) => {
+    if (text.includes(w)) return true
+    joined ??= text.replace(HYPHENS, '')
+    const parts = w.split(HYPHENS).filter(Boolean)
+    return parts.length > 0 && (joined.includes(parts.join('')) || (parts.length > 1 && parts.every((p) => text.includes(p))))
+  })
+}
 export const searchable = (i: Item) => [i.csl.title, ...(i.csl.author ?? []).map(nameOf), yearOf(i.csl), i.csl['container-title'], i.csl.DOI, i.csl.publisher, i.tags.join(' '), i.note, i.csl.abstract].filter(Boolean).join(' ').toLowerCase()

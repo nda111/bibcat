@@ -13,7 +13,8 @@ import { transitions } from '@corecat/ui/motion'
 import { cn } from 'cn'
 import { ArrowLeft, CheckCheck, FolderInput, ListFilter, Menu, MoreHorizontal, Plus, Quote, Redo2, RotateCcw, Search, SquareCheck, Trash2, Undo2, Waypoints, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { drawn } from './Crashed'
 import { toast } from 'sonner'
 import { useBack } from '@corecat/ui/lib/back'
 import { OnlineSection } from './online'
@@ -29,7 +30,8 @@ import { Drawer } from './Drawer'
 import { useSwipe } from './swipe'
 import { read } from './formats'
 import { takeHanded, takeRelated } from './handed'
-import { answerAdd, OfferedDialog } from './Offered'
+import { answerFamily } from './added'
+import { OfferedDialog } from './Offered'
 import { SendDialog } from './SendDialog'
 import { ShareHead, SharingDialogs, startSharing, useSharing } from './Sharing'
 import { ConfirmHost } from './Confirm'
@@ -39,7 +41,7 @@ import { Logo } from './icons'
 import { FadeText } from './FadeText'
 import { ItemList, sorted, type Sort } from './ItemList'
 import { useKept } from './kept'
-import { addCollection, addItems, byRank, libraryStore, changeItems, erase, isReady, keepFile, load, rankOf, redo, renameCollection, restore, searchable, trash, undo, useLibrary, useSteps, type Collection, type Csl, type Item } from './library'
+import { addCollection, addItems, byRank, libraryStore, changeItems, erase, isReady, keepFile, load, rankOf, redo, renameCollection, restore, searchable, trash, undo, useLibrary, useSteps, type Collection, type Csl, type Item, hasWords } from './library'
 import { referenceOfPdf } from './lookup'
 import { sectionKey, Sidebar, type Section } from './Sidebar'
 import { files as driveFiles, sendFiles, startSync, useStorage } from './sync'
@@ -130,7 +132,8 @@ function Heading({ title, count, collection, renaming, onRenaming }: { title: st
             <motion.button
               key={`name ${title}`} type="button" data-heading disabled={!collection} title={collection ? `${t('rename')} (F2)` : undefined} onClick={() => onRenaming(true)}
               initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={transitions.fast}
-              className={cn(box, 'border-transparent text-left transition-colors', collection && 'hover:bg-accent/70')}
+              // (no width of its own: the one going doesn't hold the place wide as it fades, so the count glides either way)
+              className={cn(box, 'w-0 min-w-full overflow-hidden border-transparent text-left transition-colors', collection && 'hover:bg-accent/70')}
             ><FadeText>{title}</FadeText></motion.button>
           )}
         </AnimatePresence>
@@ -156,6 +159,7 @@ const LEAVING = '[data-slot=dialog-content][data-state=closed]'
 let late = false // (a key pressed as one was leaving, told now)
 
 export function App() {
+  useLayoutEffect(drawn) // (each time it's drawn whole: see Crashed.tsx)
   useLang() // (all of it drawn anew in another language)
   const library = useLibrary(), compact = useCompact(), steps = useSteps()
   const [section, setSection] = useState<Section>(keptSection), [query, setQuery] = useState(''), [advanced, setAdvanced] = useState<Query | null>(null)
@@ -200,7 +204,7 @@ export function App() {
     // (the library first; then followed through the hub (sync.ts), and other apps answered (`add`: Offered.tsx))
     // (a paper handed to show the related works of, not added: as an item of its own that isn't in the library)
     const unrelated = takeRelated((csl) => setRelated({ source: { item: { id: `handed ${Date.now()}`, csl, tags: [], collections: [], files: [], note: '', added: 0, modified: 0 } }, handed: true }))
-    void load().then(() => { stop = takeHanded(() => {}); answerAdd(); return startSync() }).then(() => { startSharing() })
+    void load().then(() => { stop = takeHanded(() => {}); answerFamily(); return startSync() }).then(() => { startSharing() })
     return () => { stop(); unrelated() }
   }, [])
 
@@ -211,7 +215,7 @@ export function App() {
   // (each one's number: its place in the library's own order, among those shown here; the same whichever way they're sorted)
   const numbers = useMemo(() => new Map([...inSection].sort((a, b) => rankOf(a) - rankOf(b)).map((i, k) => [i.id, k + 1])), [library, section, advanced])
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  const shown = useMemo(() => sorted(words.length ? inSection.filter((i) => { const s = searchable(i); return words.every((w) => s.includes(w)) }) : inSection, order, numbers), [library, section, query, sort, numbers, advanced])
+  const shown = useMemo(() => sorted(words.length ? inSection.filter((i) => hasWords(searchable(i), words)) : inSection, order, numbers), [library, section, query, sort, numbers, advanced])
   // (in a collection, those in it: as folders, above its references)
   const collection = section.kind === 'collection' && !advanced ? library.collections.get(section.id) ?? null : null
   const folders = collection && !words.length ? [...library.collections.values()].filter((c) => c.parent === collection.id).sort(byRank).map((c) => ({ collection: c, count: all.filter((i) => !i.trashed && i.collections.includes(c.id)).length })) : []
@@ -477,7 +481,7 @@ export function App() {
         </header>
         {/* (another part of the library: those in both slide to their places, the others fade out and in) */}
         <ItemList
-          items={shown} numbers={numbers} folders={folders} onFolder={(id) => go({ kind: 'collection', id })} picked={picked} selecting={selecting} onOpen={look} compact={compact} empty={empty} menu={menu} folderMenu={folderMenu}
+          items={shown} numbers={numbers} folders={folders} onFolder={(id) => go({ kind: 'collection', id })} picked={picked} selecting={selecting} onOpen={look} compact={compact} empty={empty} beside={!compact && !!one} menu={menu} folderMenu={folderMenu}
           online={query.trim().length > 1 && !advanced && !inTrash ? <OnlineSection text={online === query.trim() ? online : null} also={alsoFor(section)} onShow={showMine} onAdded={show} /> : undefined}
           ordered={!inTrash} onDrop={dropped} onPick={(ids, f) => { setPicked(ids); setFocus(f ?? null) }} sort={order} onSort={(to) => setSort(`${to.by} ${to.down ? 'down' : 'up'}`)}
         />

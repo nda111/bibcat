@@ -2,10 +2,21 @@
 // and the earlier ones a line a feature ("Earlier"). The pictures are of invented papers only (public/news, made by tests/news_pictures.py
 // from tests/news_world.py), never of real papers or anyone's library.
 import type { News } from '@corecat/ui/components/whats-new'
-import { Rows3, Shapes, Waypoints } from 'lucide-react'
+import { FileSearch, Rows3, Shapes, Wand2, Waypoints } from 'lucide-react'
 
 export const RELEASES = 'https://github.com/nda111/bibcat/releases'
 export const NEWS: News[] = [
+  {
+    version: '2.3.0', date: '2026-12-18',
+    items: [
+      { picture: '/news/2.3.0-find-pdf.webp', icon: FileSearch,
+        en: { title: 'Find PDF', text: 'Press “Find PDF” in a paper’s details, and its free PDF is attached: as it was published if that can be had, or else arXiv’s. One that’s in your files on your server already is linked, not put there twice.' },
+        ko: { title: 'PDF 찾기', text: '세부 정보에서 ‘PDF 찾기’를 누르면 무료로 공개된 PDF를 찾아 첨부해요. 게재본을 먼저 찾고, 없으면 arXiv판을 받아요. 서버의 내 파일에 이미 있는 PDF는 새로 만들지 않고 그 파일에 연결해요.' } },
+      { picture: '/news/2.3.0-check.webp', icon: Wand2,
+        en: { title: 'Corrected all at once', text: 'The reference check now sees a wrong or missing venue too, and finds where a preprint was published. “Correct all as found” puts everything right, and one Undo brings it back.' },
+        ko: { title: '한 번에 모두 고치기', text: '참고문헌 검증이 잘못되거나 빠진 게재처도 알아보고, 프리프린트가 실제로 게재된 곳도 찾아요. ‘찾은 정보로 모두 고치기’로 한꺼번에 고치고, 실행 취소 한 번으로 되돌릴 수 있어요.' } },
+    ],
+  },
   {
     version: '2.2.0', date: '2026-12-17',
     items: [

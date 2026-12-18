@@ -9,6 +9,8 @@ from app import app
 
 STAMP, TITLE = 'arXiv:1512.03385v1 [cs.CV] 10 Dec 2015', 'Deep Residual Learning for Image Recognition'
 with app() as a:
+    # (whether it came out is asked of Semantic Scholar too: not known there)
+    a.ctx.route(re.compile(r'https://api\.semanticscholar\.org/.*'), lambda r: r.fulfill(status=404, headers={'access-control-allow-origin': '*'}, body='{}'))
     page, box = a.page, a.page.locator('[data-offered]'); title = a.details.locator('[data-field=title]')
     def hand(*works): page.evaluate('(h) => { location.hash = h }', '#add=' + urllib.parse.quote(json.dumps(works if len(works) > 1 else works[0]))); expect(box).to_be_visible()
     # as pdfcat sent it: the stamp isn't shown for a moment; looked up by its number; then known as there

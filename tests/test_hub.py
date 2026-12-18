@@ -9,9 +9,10 @@ http://hub.csw.localhost:<port>; it takes http://localhost:<any port> for bibcat
 - a third browser, with a library of its own, meeting the account's: asked (import: in a collection of its own, in the account)
 - pdfcat (stood in for on the server: it answers `open`): a reference with only an address opened in it from the menu, no tab opened;
   and pdfcat asking bibcat to `add` works (as another tab of this browser would, through the hub): added at once, those already there
-  left out, answered { ok, added }
+  not made twice, answered { ok, added, there } (several pages asked at once: test_added.py)
 - disconnecting: the account's library and its PDFs leave this browser; the others' stay; another account sees none of it
 Build first (npm run build), then: uv run python tests/test_hub.py"""
+import urllib.parse
 import hashlib, json, os, pathlib, re, socket, subprocess, tempfile, time, http.server, threading, functools
 import httpx
 from playwright.sync_api import expect, sync_playwright
@@ -45,6 +46,12 @@ from corecat import App, config as C
 from corecat.server import create_app
 import bibcat_server.plugin as bibcat
 import uvicorn
+# (CVF, made up: its list of CVPR 2016, and a PDF)
+import io
+def cvf(url, timeout):
+    said = b'%PDF-1.5 as CVPR had it' if url.endswith('_paper.pdf') else b'<dt class="ptitle"><br><a href="x.html">Deep Purring for Cat Recognition</a></dt><input name="query" value="Ilse Marrow"><a href="papers/Marrow_paper.pdf">pdf</a>' if url == 'https://openaccess.thecvf.com/CVPR2016' else b''
+    return (200 if said else 404), '', io.BytesIO(said)
+bibcat._paper_open = cvf
 pdfcat = App(name='pdfcat', version='2.0.0', caps=['open'])
 @pdfcat.answer('open')
 def open_it(user, body):
@@ -56,7 +63,17 @@ K.API_PER_MINUTE = 100_000  # (every browser of the test is one address, 127.0.0
 cfg = C.load({data!r}, port={SERVER}, hub_origins={HUB!r})
 uvicorn.run(create_app(cfg, apps=[bibcat.app, pdfcat, dbcat]), host='127.0.0.1', port={SERVER}, log_level='warning')
 """
-server = subprocess.Popen([str(ROOT / '.venv/bin/python'), '-c', SERVE], cwd=str(ROOT), env={**os.environ, 'CORECAT_NO_UPDATES': '1', 'CORECAT_NO_MDNS': '1', 'CORECAT_NO_TAILSCALE': '1', 'CORECAT_NO_DIALOG': '1'})
+# (OpenReview, made up: the server asks it for the reference check, as it would the real one)
+import http.server as _H, threading as _T
+class _OpenReview(_H.BaseHTTPRequestHandler):
+    def do_GET(self):
+        # (one withdrawn, by its title; anything else asked for: the one taken)
+        out = 'Address' in urllib.parse.unquote_plus(self.path)
+        said = json.dumps({'notes': [{'forum': 'made2', 'pdate': 1700000000000, 'content': {'title': {'value': 'A Paper At An Address'}, 'authors': {'value': []}, 'venue': {'value': 'ICLR 2024 Conference Withdrawn Submission'}, 'venueid': {'value': 'ICLR.cc/2024/Conference/Withdrawn_Submission'}}}] if out else [{'forum': 'made1', 'pdate': 1700000000000, 'content': {'title': {'value': 'Sent From pdfcat'}, 'authors': {'value': ['Minji Kim']}, 'venue': {'value': 'ICLR 2024 poster'}, 'venueid': {'value': 'ICLR.cc/2024/Conference'}}}]}).encode()
+        self.send_response(200); self.send_header('content-type', 'application/json'); self.end_headers(); self.wfile.write(said)
+    def log_message(self, *a): pass
+_or = _H.ThreadingHTTPServer(('127.0.0.1', 0), _OpenReview); _T.Thread(target=_or.serve_forever, daemon=True).start()
+server = subprocess.Popen([str(ROOT / '.venv/bin/python'), '-c', SERVE], cwd=str(ROOT), env={**os.environ, 'CORECAT_NO_UPDATES': '1', 'BIBCAT_OPENREVIEW_URL': f'http://127.0.0.1:{_or.server_port}/notes/search', 'CORECAT_NO_MDNS': '1', 'CORECAT_NO_TAILSCALE': '1', 'CORECAT_NO_DIALOG': '1'})
 problems = []
 try:
     for _ in range(150):
@@ -163,7 +180,7 @@ try:
         there = boss.get(D).json(); assert there['name'] == 'attention.pdf' and [x['name'] for x in there['path']][-3:] == ['AppData', 'bibcat', 'PDFs'], there
         until(state, lambda s: any(f.get('node') == node for i in s[0].values() for f in i.get('files', [])))
         until(lambda: boss.get(f'{D}/uses').json()['uses'], lambda u: len(u) == 1 and u[0]['app'] == 'bibcat' and u[0]['label'].startswith('Attention'))
-        expect(a.details.locator('[data-path]')).to_have_text('내 파일 / AppData / bibcat / PDFs')
+        row = a.details.locator('[data-attachment] button[title]').first; expect(row).to_have_attribute('title', re.compile('^내 파일 / AppData / bibcat / PDFs / .+')); expect(a.details.get_by_text('AppData')).to_have_count(0)  # (where it is: in its tooltip only)
         b.items.filter(has_text='Attention').click(); expect(b.details.get_by_role('button', name='attention.pdf', exact=True)).to_be_visible(timeout=15_000)
         old_way = []
         def by_hash(route):  # (2.1 opens it by its node in the storage, not the old way)
@@ -204,12 +221,19 @@ try:
         mine = b'%PDF-1.4\n% my own\n%%EOF'; own = in_drive(mine, 'My own.pdf')
         a.items.filter(has_text='BERT').click(); a.details.locator('[data-from-drive]').click(); pick = a.page.locator('#drive-pick')
         pick.get_by_role('option').filter(has_text='My own').click(); a.shot('hub-from-dbcat'); a.page.locator('#drive-pick-ok').click()
-        expect(a.details.get_by_role('button', name='My own.pdf', exact=True)).to_be_visible(); expect(a.details.locator('[data-path]')).to_have_text('내 파일')
+        expect(a.details.get_by_role('button', name='My own.pdf', exact=True)).to_be_visible(); expect(a.details.get_by_role('button', name='My own.pdf', exact=True)).to_have_attribute('title', '내 파일 / My own.pdf')
         until(lambda: boss.get(f"/api/dbcat/store/{own['id']}/uses").json()['total'], lambda n: n == 1)
         until(state, lambda s: any(f.get('node') == own['id'] for i in s[0].values() for f in i.get('files', [])))
         a.details.get_by_role('button', name='My own.pdf 빼기').click(); expect(a.details.locator('[data-attachment]')).to_have_count(0)
         until(lambda: boss.get(f"/api/dbcat/store/{own['id']}/uses").json()['total'], lambda n: n == 0); assert not boss.get(f"/api/dbcat/store/{own['id']}").json()['in_trash']
-        a.page.get_by_role('button', name='dbcat에서도 휴지통으로').click(); until(lambda: boss.get(f"/api/dbcat/store/{own['id']}").json()['in_trash'], bool)
+        # (another page putting in order where the files are used, right between this one's two questions: it's in the trash all the same)
+        between = []
+        def meanwhile(route):
+            if route.request.method == 'DELETE' and not between: between.append(boss.post('/api/bibcat/files/settle').status_code)
+            route.continue_()
+        a.page.context.route(re.compile(r'.*/uses\?.*trash=1'), meanwhile)
+        a.page.get_by_role('button', name='dbcat에서도 휴지통으로').click(); until(lambda: boss.get(f"/api/dbcat/store/{own['id']}").json()['in_trash'], bool); assert between == [200], between
+        a.page.context.unroute(re.compile(r'.*/uses\?.*trash=1'))
         # deleted for good: taken off by itself
         third = in_drive(mine + b' 3', 'Third.pdf'); a.details.locator('[data-from-drive]').click()
         pick.get_by_role('option').filter(has_text='Third').dblclick(); expect(pick).to_have_count(0); expect(a.details.get_by_role('button', name='Third.pdf', exact=True)).to_be_visible()
@@ -281,7 +305,7 @@ try:
           c.onmessage = (e) => { if (e.data.kind === 'reply' && e.data.to === 'test' && e.data.id === id) done(e.data.body ?? e.data.error) }
           c.postMessage({ kind: 'ask', to: 'bibcat', ask: { via: 'browser', from: 'pdfcat', type: 'add', id, body: { works } }, from: 'test' }) })"""
         said = hub_frame.evaluate(ASK, [{'type': 'article-journal', 'title': 'Sent From pdfcat', 'author': [{'family': 'Kim'}]}, {'type': 'article-journal', 'title': 'Attention Is All You Need', 'author': [{'family': 'Vaswani', 'given': 'Ashish'}]}])
-        assert said == {'ok': True, 'added': 1}, said
+        assert said == {'ok': True, 'added': 1, 'there': 1}, said
         expect(b.page.get_by_text('pdfcat에서 1개 추가함')).to_be_visible(); expect(b.items.filter(has_text='Sent From pdfcat')).to_have_count(1)
         expect(a.items.filter(has_text='Sent From pdfcat')).to_have_count(1, timeout=15_000)
         # and to show a paper's related works (`related`): its window opens; nothing's added
@@ -290,6 +314,45 @@ try:
         n = b.items.count(); said = hub_frame.evaluate(RELATED, {'type': 'article-journal', 'title': 'A Paper Shown, Not Added', 'author': [{'family': 'Kim'}]}); assert said == {'ok': True}, said
         expect(b.page.locator('[data-related] [data-slot=dialog-title]').first).to_contain_text('A Paper Shown, Not Added'); assert b.items.count() == n
         assert hub_frame.evaluate(RELATED, {'type': 'article-journal'}) == {'ok': False}; b.page.keyboard.press('Escape'); expect(b.page.locator('[data-related]')).to_have_count(0)
+        # the reference check, connected: what Crossref, DataCite and Semantic Scholar don't have is looked for at OpenReview, through the server
+        for site in (r'https://api\.crossref\.org/.*', r'https://api\.datacite\.org/.*', r'https://api\.semanticscholar\.org/.*'):
+            b.page.context.route(re.compile(site), lambda r: r.fulfill(status=200, headers={'access-control-allow-origin': '*', 'content-type': 'application/json'}, body=json.dumps({'message': {'items': []}, 'data': []})))
+        one = b.items.filter(has_text='Sent From pdfcat'); expect(one).to_have_count(1)  # (pdfcat's, above: one no one else has)
+        one.click(); one.click(button='right'); b.page.get_by_role('menuitem', name=re.compile('검증')).first.click(); check = b.page.locator('[data-verdict-of]')
+        expect(check).to_have_attribute('data-verdict-of', 'differs', timeout=30_000); expect(check.locator('[data-field=venue][data-differs]')).to_have_text(re.compile('ICLR 2024$')); expect(b.page.get_by_text('OpenReview에는 내 서버를 거쳐 제목만 보냅니다.')).to_be_visible(); b.page.keyboard.press('Escape')
+        # (one withdrawn there: said, with the venue it was sent to; and written so as it's corrected, its address too)
+        one = b.items.filter(has_text='A Paper At An Address'); one.click(); one.click(button='right'); b.page.get_by_role('menuitem', name=re.compile('검증')).first.click()
+        expect(check.locator('[data-remark]').first).to_contain_text('ICLR 2024에서 철회된', timeout=30_000); expect(check.locator('[data-field=venue][data-differs]')).to_contain_text('ICLR 2024 (Withdrawn)')
+        was = state()[0]; one_id = next(k for k, i in was.items() if i['csl']['title'] == 'A Paper At An Address')
+        check.get_by_role('button', name='찾은 정보로 고치기').click(); until(state, lambda s: s[0][one_id]['csl'].get('container-title') == 'ICLR 2024 (Withdrawn)' and s[0][one_id]['csl']['URL'] == 'https://openreview.net/forum?id=made2')
+        b.page.keyboard.press('Escape'); b.page.keyboard.press('Escape'); b.page.locator('body').press('Control+z'); until(state, lambda s: s[0][one_id]['csl']['URL'] == was[one_id]['csl']['URL'])  # (one step to undo)
+        # Find PDF, connected: one with an arXiv number gets the PDF CVPR has of it, through the server; arXiv isn't asked
+        # (the year said is its preprint's: the next year's list has it)
+        PURR, ok = {'DOI': '10.5555/cvpr.9', 'title': ['Deep Purring for Cat Recognition'], 'author': [{'family': 'Marrow', 'given': 'Ilse'}], 'issued': {'date-parts': [[2015]]}, 'container-title': ['Computer Vision and Pattern Recognition'], 'type': 'proceedings-article'}, {'access-control-allow-origin': '*', 'content-type': 'application/json'}
+        b.page.context.route(re.compile(r'https://api\.crossref\.org/works\?.*Purring.*'), lambda r: r.fulfill(status=200, headers=ok, body=json.dumps({'message': {'items': [PURR]}})))
+        b.page.context.route(re.compile(r'https://api\.datacite\.org/dois/.*'), lambda r: r.fulfill(status=200, headers=ok, body=json.dumps({'data': {'id': 'x', 'attributes': {'doi': '10.48550/arxiv.1512.00001', 'titles': [{'title': PURR['title'][0]}], 'creators': [{'name': 'Marrow, Ilse', 'familyName': 'Marrow', 'givenName': 'Ilse'}], 'publicationYear': 2015, 'publisher': 'arXiv', 'types': {'resourceTypeGeneral': 'Preprint'}}}})))
+        assert hub_frame.evaluate(ASK, [{'type': 'article', 'title': PURR['title'][0], 'author': [{'family': 'Marrow', 'given': 'Ilse'}], 'issued': {'date-parts': [[2015]]}, 'DOI': '10.48550/arxiv.1512.00001'}])['added'] == 1
+        # (the same file in boss's files already, in no folder of bibcat's: linked, said, and none made; it stays there as it's undone, and as
+        # it's taken off, its trash not offered; once it's in the trash, a new one's made)
+        cvpr = b'%PDF-1.5 as CVPR had it'; copy = in_drive(cvpr, 'My copy.pdf'); at = lambda n: boss.get(f'/api/dbcat/store/{n}').json()
+        purr = lambda s: [f for i in s[0].values() if i['csl']['title'] == PURR['title'][0] for f in i.get('files', [])]
+        offered_trash, held = b.page.get_by_role('button', name='dbcat에서도 휴지통으로'), b.page.locator('[data-attachment]')
+        def find():
+            b.page.locator('[data-find-pdf]').click(); expect(b.page.get_by_text('게재본 PDF를 첨부했습니다(CVPR 2016)').first).to_be_visible(timeout=30_000); expect(held).to_have_count(1)
+            return until(state, lambda s: [f['hash'] for f in purr(s)] == [hashlib.sha256(cvpr).hexdigest()] and purr(s)[0].get('node')) and purr(state())[0]
+        b.items.filter(has_text='Deep Purring').click(); expect(offered_trash).to_have_count(0, timeout=15_000)
+        for off in (lambda: b.page.locator('[data-sonner-toast]', has_text='CVPR 2016').get_by_role('button', name='실행 취소').click(), lambda: b.details.get_by_role('button', name='My copy.pdf 빼기').click()):
+            got = find(); assert got['node'] == copy['id'] and got['linked'] is True and got['name'] == 'My copy.pdf', got
+            expect(b.page.get_by_text('이미 있는 파일에 연결했습니다.').first).to_be_visible(); b.shot('hub-linked')
+            until(lambda: boss.get(f"/api/dbcat/store/{copy['id']}/uses").json()['total'], lambda n: n == 1)
+            off(); expect(held).to_have_count(0); until(lambda: boss.get(f"/api/dbcat/store/{copy['id']}/uses").json()['total'], lambda n: n == 0)
+            expect(offered_trash).to_have_count(0); assert not at(copy['id'])['in_trash']
+        boss.delete(f"/api/dbcat/store/{copy['id']}").raise_for_status(); got = find()
+        assert got['node'] != copy['id'] and not got.get('linked') and [x['name'] for x in at(got['node'])['path']][-3:] == ['AppData', 'bibcat', 'PDFs'] and at(copy['id'])['in_trash'], got
+        n = b.items.count(); b.items.filter(has_text='Deep Purring').click(); b.page.keyboard.press('Delete')  # (in the trash again: what follows counts on those before)
+        yes = b.page.get_by_role('alertdialog').get_by_role('button').last
+        if yes.is_visible(): yes.click()
+        expect(b.items).to_have_count(n - 1); expect(a.items).to_have_count(n - 1, timeout=15_000)
 
         # references sent to another account: in cat's mailbox, with the note; added there as cat chooses (the offered dialog)
         d = browse(); connect(d, 'cat'); expect(d.page.locator('#btn-mail')).to_be_visible(timeout=15_000)
@@ -353,7 +416,7 @@ try:
         d.items.filter(has_text='Deep Learning, the book').click(); d.details.get_by_role('button', name='Deep Learning, the book.pdf', exact=True).click()
         until(lambda: idb_files(d), lambda n: n >= 1)
         # (boss trashes it in dbcat: cat's told so, and can't bring it back, nor see where it was; it's boss's)
-        theirs_node = has(b'%PDF-1.4\n% sent again\n%%EOF')['node']; expect(d.details.locator('[data-path]')).to_have_count(0)
+        theirs_node = has(b'%PDF-1.4\n% sent again\n%%EOF')['node']; expect(d.details.locator('[data-attachment] button[title*=" / "]')).to_have_count(0)
         # (done in bibcat's own window on boss's files, by its menu; the same as dbcat does it: cat sees the new name, then that it's gone)
         at = boss.get(f'/api/dbcat/store/{theirs_node}').json()['name']; b.items.filter(has_text='Deep Learning, the book').first.click(); b.details.locator('[data-from-drive]').click(); window = b.page.locator('#drive-pick')
         for folder in ('AppData', 'bibcat', 'PDFs'): window.get_by_role('option').filter(has_text=folder).dblclick()
@@ -411,7 +474,7 @@ try:
         a.account.click(); a.page.wait_for_selector('#account-disconnect', state='visible'); a.page.click('#account-disconnect'); a.page.click('#confirm-ok')
         expect(a.page.locator('#account-connect')).to_be_visible(timeout=15_000); expect(a.items).to_have_count(0, timeout=15_000)
         assert a.page.evaluate("new Promise((done) => { const r = indexedDB.open('bibcat'); r.onsuccess = () => { const g = r.result.transaction('files').objectStore('files').count(); g.onsuccess = () => done(g.result) } })") == 0
-        b.page.locator('[data-section=all]').click(); expect(b.items).to_have_count(8); assert len(state()[0]) == 6  # (two in the shared collection: its share's, not the account's own)
+        b.page.locator('[data-section=all]').click(); expect(b.items).to_have_count(8); assert len(state()[0]) == 7  # (two in the shared collection: its share's, not the account's own; one in the trash)
         if shots: c.page.screenshot(path=shots / 'hub-c.png')
 
         # another account: none of boss's but what it chose to add

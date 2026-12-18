@@ -17,6 +17,10 @@ with app() as a:
     names = lambda: [x.strip() for x in page.locator('[data-collection-row]:not(.corecat-lifted) [data-section=collection]').all_text_contents()]
     for name in ('Alpha', 'Beta', 'Gamma'):
         page.keyboard.press('Shift+n'); n = page.get_by_role('textbox', name='이름 바꾸기'); n.fill(name); n.press('Enter'); page.locator('[data-section=all]').click()
+    # (a name's old words go as its new ones come: read once they've gone)
+    for _ in range(50):
+        if names() == ['Alpha', 'Beta', 'Gamma']: break
+        page.wait_for_timeout(100)
     assert names() == ['Alpha', 'Beta', 'Gamma'], names()
     page.wait_for_timeout(600)  # (they've grown into their places)
     # put before another (its upper edge), and into another (its middle)

@@ -96,9 +96,36 @@ const keepOf = (sid: string) => ({
   save: (k: Kept<Change>) => write('meta', (tx) => tx.objectStore('meta').put(k, `share:${sid}:kept`)),
   drop: () => write('meta', (tx) => tx.objectStore('meta').delete(`share:${sid}:kept`)),
 })
+/**
+ * A share's part of the library, for its engine. A collection this account shared in another browser: the share's data may come before the
+ * account's own says it went there, and corecat's flat.ts leaves out what's still the account's own here; so nothing of it showed till the
+ * page was loaded again. What's the account's own and comes as such a share's is the share's from then on. (Only its own shares': in one
+ * someone else shares, an id that's one of the account's own changes nothing of it)
+ */
+function localOf(ref: ShareRef) {
+  const local = flat.shareLocal(ref)
+  const claim = (came: { kind: string; id: string }[]) => {
+    if (ref.role !== 'owner') return
+    const { items, collections } = libraryStore.get()
+    const own = came.flatMap(({ kind, id }): Change[] => {
+      const here = kind === 'item' ? items.get(id) : collections.get(id)
+      return here && !here.share ? [{ kind, id, value: { ...here, share: ref.id } } as Change] : []
+    })
+    if (own.length) apply(own, 'elsewhere', { catchingUp: true })
+  }
+  return {
+    ...local,
+    apply: (changes: Parameters<typeof local.apply>[0], how?: Applied) => { claim(changes.filter((c) => c.value)); local.apply(changes, how) },
+    replace: (copy: Parameters<typeof local.replace>[0], how?: Applied) => {
+      const c = copy as unknown as Copy | null
+      claim([...(c?.collections ?? []).map((x) => ({ kind: 'collection', id: x.id })), ...(c?.items ?? []).map((x) => ({ kind: 'item', id: x.id }))])
+      local.replace(copy, how)
+    },
+  }
+}
 export const streams = createShareStreams<Copy, Change>({
   app: 'bibcat',
-  local: (ref) => flat.shareLocal(ref) as never,
+  local: (ref) => localOf(ref) as never,
   keep: keepOf,
   list: {
     load: () => read<{ account: string; refs: ShareRef[] }>('meta', 'shares:list'),

@@ -15,7 +15,7 @@ import { TYPES } from './Details'
 import { t, type TextKey } from './i18n'
 import { isStamped, PutRight } from './stamped'
 import { roleOf } from './shares'
-import { authorsOf, byRank, changeItems, nameOf, rankOf, trash, useLibrary, yearOf, type Item } from './library'
+import { authorsOf, byRank, changeItems, nameOf, rankOf, trash, useLibrary, yearOf, type Item, hasWords } from './library'
 
 // ---- searching by field
 type Field = 'any' | 'title' | 'authors' | 'source' | 'abstract' | 'note' | 'doi'
@@ -35,7 +35,7 @@ export function matcher(q: Query, collections?: ReadonlyMap<string, { parent: st
   if (q.text.trim()) {
     if (q.regex) {
       try { const re = new RegExp(q.text, 'i'); words = (s) => re.test(s) } catch { return null }
-    } else { const ws = q.text.toLowerCase().split(/\s+/).filter(Boolean); words = (s) => { const l = s.toLowerCase(); return ws.every((w) => l.includes(w)) } }
+    } else { const ws = q.text.toLowerCase().split(/\s+/).filter(Boolean); words = (s) => hasWords(s.toLowerCase(), ws) }
   }
   // (a collection's: those in it, or in one in it)
   const within = (id: string, wanted: string) => { for (let at: string | null = id; at; at = collections?.get(at)?.parent ?? null) if (at === wanted) return true; return false }

@@ -3,6 +3,60 @@
 What changed in each release of bibcat. The web app, the extension and the server plugin have one version together. The full notes,
 with how to install and update, are on [GitHub Releases](https://github.com/nda111/bibcat/releases).
 
+## 2.3.0 (2026-12-18)
+
+**New**
+
+- The reference check looks at OpenReview too, for papers the others don't have (often conference papers without a DOI). Connected to
+  your server only: OpenReview answers only its own site's pages, so your server asks it, sending the title alone.
+- Related works of a paper OpenAlex doesn't know, with its PDF attached: its references are read from the PDF (as pdfcat reads them),
+  and found at OpenAlex where they can be; the others are shown as the PDF writes them. What cites it isn't known then.
+- It says how a paper went there too: "ICLR 2024 (Withdrawn)", "(Rejected)", "(Desk Rejected)" or "(Submitted)" beside the venue, as
+  OpenReview has it.
+- "Correct it as found" in the reference check puts right all that's off, not only what it was marked for: the venue, year, volume, pages,
+  DOI and address, from the one record. It's offered for a confirmed one too, where a detail like that is missing or different.
+- The reference check finds where a preprint came out: a paper known by its arXiv number is looked up at conferences and journals too,
+  the earliest one taken, and that's said. "Correct it as found" then writes that edition, its arXiv number kept.
+- "Check again" in the reference check is there whenever some aren't confirmed, the ones you marked yourself too, and can be pressed while
+  the others are still being looked up.
+- Searching finds a title whichever way its hyphens are written: "Selfslimmed", "self slimmed" and "Self-slimmed" are one, in your library,
+  online, and in the reference check.
+- References added from pdfcat go where you choose: your collections, several at once, or a new one. Needs a pdfcat that asks; with an older
+  one, or with no server, the window that opens in bibcat has the same choice.
+- "Find PDF" beside a reference's attachments looks for the paper where it's free to read, and attaches its PDF: as it was published first
+  (CVPR, ICCV and WACV at CVF, ACL Anthology, NeurIPS, PMLR), and arXiv's if that can't be had, which it says. CVF, ACL and NeurIPS need
+  your own server, which fetches the PDF from them. One that's only elsewhere is offered to be opened.
+- A PDF it finds that's in your files already, whatever folder it's in, is linked, not put there twice. It stays when it's taken off the
+  reference. This needs a server with corecat 1.8.
+- A paper added from pdfcat can bring its PDF with it, attached to the reference. This needs a pdfcat that sends it.
+- Where an attached file is kept is shown in its tooltip, no longer under its name all the time.
+- "Correct all as found" in the reference check puts right every reference that has something off, in one step to undo.
+
+**Fixed**
+
+- The reference check no longer confirms what isn't as it's cited: another venue (a workshop's paper cited as the conference's), a venue left
+  out, "Oral" or "Accepted by" beside it, a hyphen lost in the title ("mobilefriendly"), a surname cut short ("Horn" for "Van Horn"). What was
+  checked before is checked again, but for what you marked yourself.
+- "To the trash in dbcat too", after a file's taken off a reference, always puts it there: with bibcat open elsewhere too, it could say it was
+  still used, and leave it.
+- References read from a PDF keep a word's own hyphen where the line broke at it ("mobile-friendly").
+- The list's head ends where the list does: with the details open, its last columns ran under its buttons and over the panel.
+- A conference paper registered only as its preprint is corrected to a conference paper, not to a preprint of arXiv's.
+- A reference's kind that came in Crossref's own word is now one that citation styles know.
+- A paper in a conference's book is said to be out there ("Computer Vision – ECCV 2022"), not in the series it's printed in ("Lecture Notes in
+  Computer Science"), in the reference check and where a reference is filled in by its DOI. Those checked before are checked again.
+- The list's columns move together with the details' panel as it opens and shuts, when they're fitted to what's in them.
+- A BibTeX book whose publisher has "and" in it ("Society for Industrial and Applied Mathematics") no longer breaks the list: it came
+  in as two publishers. One already in a library is mended as it's read, and the mend is synced to your other devices. People written
+  as plain text in CSL-JSON are read as one name.
+- If drawing the page breaks all the same, bibcat says so instead of an empty page, with "Undo the last change" when a change made
+  just then may be what did it, and "Load again".
+- A reference list's entry whose title starts small ("k-means++: …") is read with that title, not with the venue as its title.
+- References added from pdfcat are added once, however many bibcat pages are open: each page used to add them all. Asked again after a
+  dropped connection, what you've thrown away since doesn't come back.
+- A collection shared in one browser no longer disappears from your other open bibcat pages until they're loaded again.
+- The count beside the heading glides when a collection's name gets shorter too, not only when it gets longer.
+
 ## 2.2.0 (2026-12-17)
 
 Related works for every paper (a list, by time, by topic, and the wider field round it), opened from pdfcat too; "What's new" in the
