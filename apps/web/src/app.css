@@ -49,4 +49,3 @@ header[data-searching] { column-gap: 0; }
 html[data-boxing] [data-item] { transition-duration: .08s; }
 
 /* What an askcat card would change (the command window's preview): marked in askcat's colour while the card waits */
-[data-item][data-ask-marked] { box-shadow: inset 3px 0 0 #6495ed; background-color: color-mix(in oklab, #6495ed 12%, transparent); }

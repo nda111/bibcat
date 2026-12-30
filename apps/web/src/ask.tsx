@@ -24,7 +24,8 @@ export function useAskReady(): boolean {
   useEffect(() => {
     if (!who) { setReady(false); return }
     let live = true
-    if (!known.has(who)) known.set(who, ask.status().then((s) => s.ready || s.why === 'no-model', () => false))
+    // (not reached is asked again next time: only an answer is kept)
+    if (!known.has(who)) known.set(who, ask.status().then((s) => s.ready || s.why === 'no-model', () => { known.delete(who); return false }))
     void known.get(who)!.then((r) => live && setReady(r))
     return () => { live = false }
   }, [who])
@@ -117,15 +118,20 @@ export function scopesOf(library: Library, picked: Item[], section: Section): Sc
 export function suggestionsOf(scope: ScopeItem | null): CommandSuggestion[] {
   const say = (k: Parameters<typeof t>[0]) => ({ label: t(k), prompt: t(k) })
   if (scope?.of === 'picked') return [say('askDoCheck'), say('askDoFill'), say('askDoSummary'), say('askDoBibtex')]
-  if (scope?.of === 'place') return [say('askDoOrganize'), say('askDoTwice'), say('askDoNoPdf')]
+  // (splitting into collections inside it: a collection's only, not a tag's, the trash's or the unfiled)
+  if (scope?.of === 'place') return [...(scope.id.startsWith('collection:') ? [say('askDoOrganize')] : []), say('askDoTwice'), say('askDoNoPdf')]
   return [say('askDoOrganizeAll'), say('askDoTwiceAll'), say('askDoRecent')]
 }
 
-/** What a card would change, marked in the list (the rows there now), till the card is gone */
+/** What a card would change, marked in the list till the card is gone: by a rule for their rows, so rows drawn later (scrolled to, the
+ *  list redrawn) are marked too (app.css's look for [data-ask-marked]) */
 function preview(card: PreviewCard) {
-  const marked: HTMLElement[] = []
-  for (const id of card.marks) for (const el of document.querySelectorAll<HTMLElement>(`[data-item="${CSS.escape(id)}"]`)) { el.dataset.askMarked = ''; marked.push(el) }
-  return () => { for (const el of marked) delete el.dataset.askMarked }
+  if (!card.marks.length) return () => {}
+  const style = document.createElement('style')
+  style.dataset.askMarks = ''
+  style.textContent = `:is(${card.marks.map((id) => `[data-item="${CSS.escape(id)}"]`).join(',')}) { box-shadow: inset 3px 0 0 #6495ed; background-color: color-mix(in oklab, #6495ed 12%, transparent); }`
+  document.head.append(style)
+  return () => style.remove()
 }
 
 /** askcat in bibcat: the cat, and the window it opens (only where askcat can answer) */
@@ -141,6 +147,17 @@ export const askAboutItems = (items: Item[]) => openCommand({ scope: scopesOf({ 
 
 // ---------- the tools only a page can answer (corecat 1.13's page tools): citing in a style, by citation-js ----------
 const STYLE_IDS = ['apa', 'ieee', 'mla', 'harvard1', 'vancouver'] as const
+const plain = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim()
+/** A reference as askcat names it (as the server's tools take it): its id, the start of one (6 letters or more, no other's), or its title */
+function itemSaid(lib: Library, said: string): Item | undefined {
+  said = said.trim().replace(/^["'`]+|["'`]+$/g, '')
+  const exact = lib.items.get(said)
+  if (exact) return exact
+  const live = [...lib.items.values()]
+  if (said.length >= 6) { const by = live.filter((i) => i.id.startsWith(said)); if (by.length === 1) return by[0] }
+  const title = plain(said), by = title ? live.filter((i) => !i.trashed && plain(String(i.csl.title || '')) === title) : []
+  return by.length === 1 ? by[0] : undefined
+}
 let serving = false
 /** Answered by this page while it's open (the server asks an open page of the account's) */
 export function servePageToolsOnce(library: () => Library) {
@@ -153,7 +170,7 @@ export function servePageToolsOnce(library: () => Library) {
           const ids = Array.isArray(args.ids) ? args.ids.map(String) : [], style = String(args.style ?? 'apa')
           if (!ids.length || ids.length > 200) throw new PageToolError('bad-args', 'Give 1 to 200 ids.')
           if (!(STYLE_IDS as readonly string[]).includes(style)) throw new PageToolError('bad-args', `style is one of: ${STYLE_IDS.join(', ')}.`)
-          const lib = library(), items = ids.map((id) => lib.items.get(id))
+          const lib = library(), items = ids.map((id) => itemSaid(lib, id))
           const missing = ids.filter((_, k) => !items[k])
           if (missing.length) throw new PageToolError('not-found', `No reference has the id ${missing[0]}. Use bibcat_find or bibcat_list first.`)
           const { cite, citeInText } = await import('./formats')
