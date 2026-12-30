@@ -17,6 +17,6 @@
     "wxt": "^0.21.5"
   },
   "dependencies": {
-    "@corecat/extension": "file:/home/airlab/.cache/csw-studio/stage/corecat/v1.13-dev/corecat-extension-1.13.0-dev.6.gc079c1b.deb0cd94.tgz"
+    "@corecat/extension": "file:/home/airlab/.cache/csw-studio/stage/corecat/v1.13.0/corecat-extension-1.13.0.tgz"
   }
 }
