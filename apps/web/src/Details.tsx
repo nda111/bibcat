@@ -1,3 +1,4 @@
+import { AskAbout } from './ask'
 import { Button } from '@corecat/ui/components/button'
 import { Select } from '@corecat/ui/components/select'
 import { openInPdfcat, paperAt } from './pdfcat'
@@ -255,6 +256,7 @@ export function Details({ item, onCite, onRelated, onClose }: { item: Item; onCi
           <span className="flex min-w-0 flex-1 flex-col"><span className="text-sm font-medium">{t('related')}</span><span className="text-muted-foreground truncate text-xs">{t('relatedAbout')}</span></span>
           <ChevronRight className="text-muted-foreground size-4 shrink-0 transition-transform duration-200 group-hover/related:translate-x-0.5" />
         </button>
+        <AskAbout item={item} />
         <label className="flex flex-col gap-1">
           <span className="text-muted-foreground text-xs">{t('type')}</span>
           <Select

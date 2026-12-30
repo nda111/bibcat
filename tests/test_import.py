@@ -38,7 +38,9 @@ with app() as a:
     drop(page, FILES / 'library.bibcat.json'); every = picker.get_by_role('checkbox', name='전체')
     picker.get_by_role('checkbox', name='Vision', exact=True).click(); every.click(); expect(every).to_be_checked(); every.click()  # (from some, all; then none)
     picker.get_by_role('checkbox', name='Language models', exact=True).click(); picker.get_by_role('button', name='5개 가져오기').click()
-    expect(side('Language models')).to_have_count(1); expect(side('Language models')).to_contain_text('10')
+    # (those five there already: asked about first, merged to begin with; not made twice)
+    same = page.locator('[data-same]'); expect(same.locator('[data-same-row]')).to_have_count(5); expect(same.locator('[data-same-all]')).to_contain_text('합치기'); same.locator('[data-same-go]').click()
+    expect(side('Language models')).to_have_count(1); expect(side('Language models')).to_contain_text('5')
 
     # exported as bibcat's file: what it has, read back
     side('Vision').click(button='right'); page.get_by_role('menuitem', name='“Vision” 내보내기…').click(); dialog.get_by_role('radio', name='bibcat').click()
@@ -52,3 +54,8 @@ with app() as a:
     a.take([{'name': 'b.bib', 'mimeType': 'text/plain', 'buffer': b'@book{n, title={A Field Guide to Naps}, author={Wren, Iris}, year={2019}, publisher={Society for Napping and Applied Sleep}}\n@book{m, title={Whiskers}, author={Kol, Dev}, year={2020}}'}])
     expect(a.items).to_have_count(2); a.items.filter(has_text='Field Guide').click()
     expect(a.details.locator('[data-field=publisher]')).to_have_value('Society for Napping and Applied Sleep'); assert not broke, broke
+
+# a .bib that starts with comments (as one a script wrote, "% moved out of main.bib"): its entries read all the same
+with app() as a:
+    a.take([{'name': 'dropped.bib', 'mimeType': 'text/plain', 'buffer': b'% ====\n% Entries moved out of main.bib (2)\n% ====\n\n@inproceedings{a, title={Purring at scale}, author={Wren, Iris}, year={2021}}\n\n@article{b, title={Naps, revisited}, author={Kol, Dev}, year={2022}}\n'}])
+    expect(a.items).to_have_count(2)

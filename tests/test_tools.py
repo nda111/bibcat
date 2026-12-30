@@ -58,5 +58,5 @@ with app() as a:
     page.get_by_role('button', name='실행 취소').click(); items.filter(has_text='Attention').click(); expect(details.locator('[data-field=volume]')).to_have_value('30')
 
     # RIS and CSL-JSON, as other programs (and bibcat itself) export them: read as BibTeX is
-    n = items.count(); a.take(str(FILES / 'refs.ris')); expect(items).to_have_count(n + 3)
-    a.take(str(FILES / 'refs.json')); expect(items).to_have_count(n + 6); expect(items.filter(has_text='Attention Is All You Need')).to_have_count(3)
+    n = items.count(); a.take(str(FILES / 'refs.ris')); a.apart(); expect(items).to_have_count(n + 3)
+    a.take(str(FILES / 'refs.json')); a.apart(); expect(items).to_have_count(n + 6); expect(items.filter(has_text='Attention Is All You Need')).to_have_count(3)

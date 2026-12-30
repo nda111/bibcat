@@ -19,7 +19,7 @@ with app() as a:
     page, net = a.page, OpenAlex(a.ctx); a.take([{'name': 'r.bib', 'mimeType': 'text/plain', 'buffer': BIB.encode()}]); expect(a.items).to_have_count(6)
     rel, top, works, tab = parts(page); head = rel.locator('[data-slot=dialog-title]').first; mine = lambda text: a.items.filter(has_text=text); opened = page.locator('[data-open-related]')
     def shut():
-        if rel.count(): rel.get_by_role('button', name='Close').first.click(); expect(rel).to_have_count(0)
+        if rel.count(): rel.get_by_role('button', name=re.compile('^(Close|닫기)$')).first.click(); expect(rel).to_have_count(0)
     def open_(text): shut(); mine(text).first.click(); expect(a.details).to_be_visible(); page.wait_for_timeout(350); opened.last.click(); expect(rel).to_be_visible()
 
     # nothing is asked till it's opened; then the DOI, and its number there
@@ -57,6 +57,8 @@ with app() as a:
     # (one there already with them: said, not made twice, only put in the collection; the last choice ticked the next time)
     a.shot('related-picked'); tab('refs').click(); old.get_by_role('checkbox').click(); tab('cites').click(); bar = top.locator('[data-add-picked]'); expect(bar).to_contain_text('4편 고름'); bar.get_by_role('button', name='추가…').click()
     expect(to.locator('[data-to-there]')).to_have_count(0); expect(ok).to_contain_text('라이브러리에 3편 추가'); to.locator('[data-to-new]').click(); page.keyboard.type('Followers'); page.keyboard.press('Enter'); expect(to.locator('[data-to-there]')).to_contain_text('1편은 이미'); expect(ok).to_contain_text('“Followers”에 4편 추가'); page.keyboard.press('Enter')
+    # (the one there: asked about, merged to begin with)
+    same = page.locator('[data-same]'); expect(same.locator('[data-same-row]')).to_have_count(1); same.locator('[data-same-go]').click(); expect(same).to_have_count(0)
     expect(a.items).to_have_count(10); expect(bar).to_have_count(0); assert mine('Follower number').count() == 3 and 'Registered' in mine('Follower number 3').inner_text()
     top.locator('[data-work=W102]').get_by_role('button', name=re.compile('^추가')).click(); expect(to.get_by_role('checkbox', name='Followers')).to_have_attribute('aria-checked', 'true'); page.keyboard.press('Escape'); expect(to).to_have_count(0)
 

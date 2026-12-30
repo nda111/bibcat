@@ -13,9 +13,10 @@ import { ChevronDown, Cloud, Folder, Library, Monitor, Paperclip } from 'lucide-
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { t } from './i18n'
-import { addFound, apply, authorsOf, clean, keepFile, libraryStore, useLibrary, yearOf, type Csl, type Item } from './library'
-import { asRegistered, identify, idKey, idOf, lookUp, tidy, unstamped } from './lookup'
+import { apply, authorsOf, clean, keepFile, libraryStore, useLibrary, yearOf, type Csl, type Item } from './library'
+import { asRegistered, identify, idOf, lookUp, tidy, unstamped } from './lookup'
 import { appOrigin } from '@corecat/client'
+import { addAsked, matching } from './same'
 import { hubOrigin, useAccountWhere } from './hub'
 import { sendFiles } from './sync'
 
@@ -55,14 +56,7 @@ export function offersIn(text: string): Offer[] {
 const TOLD = new Set(['https://pdfcat.ghyeok.com', ...(import.meta.env.DEV ? ['http://localhost:5173'] : [])])
 void hubOrigin().then((h) => (h && !['localhost', '127.0.0.1'].includes(location.hostname) ? appOrigin('pdfcat') : null)).then((at) => { if (at) TOLD.add(at) }, () => {})
 
-const norm = (s = '') => s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
-const firstOf = (c: Csl) => norm(c.author?.[0]?.family ?? c.author?.[0]?.literal ?? '')
-/** Those in the library that are the same work: its DOI or arXiv number, or its title with its first author */
-export function matching(c: Csl, items: Item[]) {
-  const id = idKey(c), title = norm(c.title).replace(/ /g, '')
-  return items.filter((i) => !i.trashed && ((id && idKey(i.csl) === id) || (title && norm(i.csl.title).replace(/ /g, '') === title && firstOf(i.csl) === firstOf(c))))
-}
-
+export { matching }
 const already = (c: Csl, items: Item[]) => matching(c, items).length > 0
 
 // The PDFs of works just added, asked of the page that offered them (pdfcat, with no server between: bibcat's task 53), and attached as
@@ -140,15 +134,20 @@ export function OfferedDialog() {
     setWhere(to); setChoosing(false)
     setPicked((now) => { const n = new Set(now); rows.forEach((r, k) => { if (r.csl && already(r.csl, items)) { if (wanted(r.csl, to, fileOf(r))) n.add(k); else n.delete(k) } }); return n })
   }
-  const take = () => {
+  const take = async () => {
     setBusy(true)
     const there = new Set<string>(), fresh = rows.filter((r, k) => { if (!picked.has(k) || !r.csl) return false; const same = matching(r.csl, items); if (same[0]) there.add(same[0].id); return !same.length })
-    const added = addFound(fresh.map((r) => clean(r.csl!)), [...there], into.collections.filter((id) => library.collections.has(id) || into.made.some((c) => c.id === id)), into.made)
+    // (those there already: merged, put over, or kept, as the person chooses for each; all of it one step)
+    const to = into.collections.filter((id) => library.collections.has(id) || into.made.some((c) => c.id === id))
+    const got = await addAsked(rows.filter((r, k) => picked.has(k) && r.csl).map((r) => ({ csl: clean(r.csl!), collections: to })), into.made)
+    if (!got) { setBusy(false); return }
+    const added = got.added
     // (a title only guessed, and nothing found to say better: said in its note)
     const unsure = added.filter((_, k) => { const r = fresh[k]!; return r.state !== 'found' && 'csl' in r.offer && r.offer.guessed && r.csl!.title })
     const now = libraryStore.get().items
     if (unsure.length) apply(unsure.flatMap(({ id }) => { const i = now.get(id); return i ? [{ kind: 'item' as const, id, value: { ...i, note: t('titleGuessed') } }] : [] }), 'aside')
     toast.success(added.length || !there.size ? t('added', { n: String(added.length) }) : names.length === 1 ? t('toFiled', { n: String(there.size), name: names[0]! }) : t('filedFrom', { n: String(there.size) }))
+    if (got.updated) toast.success(t('sameUpdated', { n: String(got.updated) }))
     askFiles(new Map(rows.flatMap((r, k) => {
       const n = fresh.indexOf(r), id = !picked.has(k) || !fileOf(r) ? undefined : n >= 0 ? added[n]?.id : matching(r.csl!, items)[0]?.id
       return id ? [[k, id] as const] : []
@@ -204,7 +203,7 @@ export function OfferedDialog() {
         </div>
         <DialogFooter className="shrink-0">
           <Button variant="outline" onClick={done}>{t('cancel')}</Button>
-          <Button data-yes disabled={!chosen.length || busy} onClick={take}>{t('offeredAdd', { n: String(chosen.length) })}</Button>
+          <Button data-yes disabled={!chosen.length || busy} onClick={() => void take()}>{t('offeredAdd', { n: String(chosen.length) })}</Button>
         </DialogFooter>
         <AddToDialog what={choosing ? { title: t('offeredTitle', { n: String(rows.length) }), n: rows.length, there: 0 } : null} first={[]} now={into} onAdd={async (to) => chosenPlace(to)} onClose={() => setChoosing(false)} />
       </DialogContent>

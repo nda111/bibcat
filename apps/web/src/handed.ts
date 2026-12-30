@@ -68,7 +68,30 @@ export function relatedTo(given: unknown) {
   return true
 }
 
+// ---- one reference of one's own to open (#item=<id>: the id bibcat's tools give, e.g. to pdfcat): shown, nothing else. It may come
+// a little after the page has loaded (a shared collection's, once the shares are read): waited for, a while
+let openItem: ((id: string) => void) | null = null, waitingItem: string | null = null
+/** Where a reference to open goes (App.tsx); one asked for before there's a place waits for it */
+export function takeItem(to: (id: string) => void) {
+  openItem = to
+  if (waitingItem) { to(waitingItem); waitingItem = null }
+  return () => { openItem = null }
+}
+function opened(id: string) {
+  const there = () => isReady() && libraryStore.get().items.has(id)
+  const done = () => { if (openItem) openItem(id); else waitingItem = id }
+  if (there()) return done()
+  const stop = libraryStore.subscribe(() => { if (there()) { stop(); clearTimeout(late); done() } })
+  const late = setTimeout(() => { stop(); toast.error(t('itemGone')) }, 20_000)
+}
+
 async function fromAddress() {
+  const i = /^#item=(.+)$/s.exec(location.hash)
+  if (i) {
+    history.replaceState(history.state, '', location.pathname + location.search)
+    try { opened(decodeURIComponent(i[1]!).trim()) } catch { toast.error(t('offeredBad')) }
+    return
+  }
   const r = /^#related=(.*)$/s.exec(location.hash)
   if (r) {
     history.replaceState(history.state, '', location.pathname + location.search)

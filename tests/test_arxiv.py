@@ -20,7 +20,7 @@ with app() as a:
     expect(box.locator('[data-there]')).to_have_count(1); expect(box.locator('[data-offer=given]')).to_contain_text('A title read off the page'); box.locator('[data-yes]').click(); expect(a.items).to_have_count(2)
     a.items.filter(has_text='read off the page').click(); expect(a.details.locator('[data-field=note]')).to_have_value('(제목은 PDF를 보고 짐작한 것입니다.)'); expect(a.details.locator('[data-stamped]')).to_have_count(0)
     # in the library already, from before: said, and put right, in one step
-    a.take([{'name': 'old.json', 'mimeType': 'application/json', 'buffer': json.dumps([{'id': 'x', 'type': 'article', 'title': STAMP, 'author': [{'literal': '{Kaiming He}'}]}, {'id': 'y', 'type': 'book', 'title': 'arXiv: a history of the preprint server'}]).encode()}]); expect(a.items).to_have_count(4)
+    a.take([{'name': 'old.json', 'mimeType': 'application/json', 'buffer': json.dumps([{'id': 'x', 'type': 'article', 'title': STAMP, 'author': [{'literal': '{Kaiming He}'}]}, {'id': 'y', 'type': 'book', 'title': 'arXiv: a history of the preprint server'}]).encode()}]); a.apart(); expect(a.items).to_have_count(4)
     old = a.items.filter(has_text='[cs.CV]'); old.click(); said = a.details.locator('[data-stamped]'); expect(said).to_contain_text('arXiv 표시'); a.shot('stamped'); said.locator('[data-put-right]').click()
     expect(title).to_have_value(TITLE); expect(said).to_have_count(0); expect(a.details.locator('[data-field=author]')).to_have_value(re.compile('^He, Kaiming')); page.locator('body').press('Control+z'); expect(old).to_have_count(1)
     # (the reference check knows it by the number too, and offers what's registered)

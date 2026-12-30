@@ -69,6 +69,9 @@ with app() as a:
     page.keyboard.press('Control+a'); page.locator('[data-item]').first.click(button='right'); page.get_by_role('menuitem', name='내보내기…').click()
     with page.expect_download() as d: dialog.get_by_role('button', name='내려받기').click()
     bib = open(d.value.path(), encoding='utf-8').read(); assert bib.count('\n@') + bib.startswith('@') == 6 and 'Vaswani2017Attention' in bib and '2nd draft' in bib, bib[:400]
+    # (an arXiv preprint as @misc with its eprint; in titles only what mustn't be lower-cased in braces)
+    assert 'eprint = {1512.03385},' in bib and 'archivePrefix = {arXiv},' in bib and '@misc{' in bib and '{BERT}' in bib and '{Is}' not in bib, bib
+    assert 'booktitle = {Proceedings of {NAACL}-{HLT}},' in bib and '{Conference}' not in bib and 'organization = ' not in bib, bib
 
     # to the trash and back; deleted for good from there
     items.filter(has_text='BERT').click(); page.keyboard.press('d'); expect(items).to_have_count(5)
@@ -96,7 +99,7 @@ with app() as a:
 
     # a PDF with a DOI in it: looked up, and attached
     pdf = b'%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n% <rdf:Description><prism:doi>10.1109/CVPR.2016.90</prism:doi></rdf:Description>\ntrailer<</Root 1 0 R>>\n%%EOF'
-    a.picker.set_input_files([{'name': 'resnet.pdf', 'mimeType': 'application/pdf', 'buffer': pdf}]); expect(items).to_have_count(7)
+    a.picker.set_input_files([{'name': 'resnet.pdf', 'mimeType': 'application/pdf', 'buffer': pdf}]); a.apart(); expect(items).to_have_count(7)
     expect(details.get_by_role('button', name='resnet.pdf', exact=True)).to_be_visible(); expect(items.filter(has_text='Deep Residual Learning')).to_have_count(4)  # (by DOI twice, from arXiv, and this)
 
     # all of it there again

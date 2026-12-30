@@ -58,10 +58,38 @@ def open_it(user, body):
     pathlib.Path({data!r}, 'opened.json').write_text(json.dumps(body))
     return {{'ok': True}}
 dbcat = App(name='dbcat', version='1.0.0', drive=True)  # (the files app, stood in for: the test does in it what a person would)
+# (askcat, stood in for: it answers each question "Purr." and keeps what it was asked, for the test to see)
+from fastapi import HTTPException
+askcat = App(name='askcat', version='1.0.0', provides=['ask'])
+@askcat.provide('ask')
+class Asker:
+    def __init__(self, core): self.runs = {{}}
+    def ready(self, user): return {{'ready': True, 'model': 'tiny'}}
+    def start(self, asking):
+        run = f'r{{len(self.runs) + 1}}'; self.runs[run] = asking.user['id']
+        pathlib.Path({data!r}, 'asked.json').write_text(json.dumps({{'app': asking.app, 'prompt': asking.prompt, 'context': asking.context}}))
+        asking.lent.close(); return {{'run': run, 'chat': 'c1'}}
+    def state(self, user, app, run, after, tafter):
+        if self.runs.get(run) != user['id']: raise HTTPException(404, 'no such run')
+        return {{'at': 1, 'text': 'Purr.'[after:], 'done': True}}
+    def stop(self, user, app, run): pass
+    def approve(self, user, app, run, card, say, words): return True
+    def picture(self, user, app, data, type): return {{'file': 'p'}}
 import corecat.core as K
 K.API_PER_MINUTE = 100_000  # (every browser of the test is one address, 127.0.0.1: the limit per address is for the world)
 cfg = C.load({data!r}, port={SERVER}, hub_origins={HUB!r})
-uvicorn.run(create_app(cfg, apps=[bibcat.app, pdfcat, dbcat]), host='127.0.0.1', port={SERVER}, log_level='warning')
+served = create_app(cfg, apps=[bibcat.app, pdfcat, dbcat, askcat])
+@served.post('/test/organize')  # (askcat's call of bibcat_organize, stood in for: as boss, no card)
+def _organize(body: dict):
+    core = served.state.core; u = core.db.one("select * from users where username = 'boss'")
+    with core.tools.call(u, 'bibcat', 'organize', {{'plan': body['plan']}}, by='test') as r: return r.public()
+@served.post('/test/cite')  # (askcat's call of bibcat_cite, a page tool: answered by the page open)
+def _cite(body: dict):
+    core = served.state.core; u = core.db.one("select * from users where username = 'boss'")
+    try:
+        with core.tools.call(u, 'bibcat', 'cite', body, by='test') as r: return r.public()
+    except Exception as e: return {{'error': getattr(e, 'code', ''), 'message': str(e)}}
+uvicorn.run(served, host='127.0.0.1', port={SERVER}, log_level='warning')
 """
 # (OpenReview, made up: the server asks it for the reference check, as it would the real one)
 import http.server as _H, threading as _T
@@ -158,6 +186,48 @@ try:
         expect(a.page.locator('#account-sync')).to_have_attribute('data-sync', 'synced', timeout=15_000); a.shot('hub-account'); a.page.keyboard.press('Escape')
         # (where an offered reference would go: the account's library, on its server)
         a.shot('hub-a')
+
+        # askcat (corecat 1.13's command window): the cat at the bottom right, wearing the mortarboard; about one reference, from its details;
+        # about several, from their menu; Ctrl+K about what's open; what it's about, its details and id
+        asked = lambda: json.loads((pathlib.Path(data) / 'asked.json').read_text())
+        cat, box, field = a.page.locator('[data-command-cat]'), a.page.locator('[data-command-box]'), a.page.locator('[data-command-field]')
+        expect(cat).to_be_visible(); assert a.page.locator('[data-command-cat] [data-cat-item=head]').count() == 1
+        a.items.filter(has_text='Deep Learning').click(); about = a.details.locator('[data-ask-about]'); expect(about).to_contain_text('askcat에게 묻기'); about.click()
+        expect(box).to_be_visible(); expect(a.page.locator('[data-command-scope="picked"]')).to_have_attribute('aria-checked', 'true'); expect(field).to_be_focused()
+        expect(a.page.locator('[data-command-suggestion]').first).to_be_visible()
+        a.page.keyboard.type('What is it about?'); a.page.keyboard.press('Enter')
+        expect(a.page.locator('[data-command-answer]')).to_contain_text('Purr.', timeout=15_000); said = asked(); assert said['app'] == 'bibcat' and said['prompt'] == 'What is it about?' and said['context'][0]['kind'] == 'text', said
+        assert said['context'][0]['text'].startswith('Deep Learning') and 'bibcat id: ' in said['context'][0]['text'], said; a.shot('hub-ask-one')
+        expect(box).to_be_visible(); a.page.wait_for_timeout(600); a.page.keyboard.press('Escape'); expect(box).to_have_count(0); expect(about).to_be_visible()
+        a.items.filter(has_text='Deep Learning').click(); a.items.filter(has_text='Attention').click(modifiers=['ControlOrMeta']); a.items.filter(has_text='Attention').click(button='right')
+        a.page.mouse.move(5, 5); m = a.page.get_by_role('menuitem', name='askcat에게 묻기'); m.focus(); m.press('Enter'); expect(box).to_be_visible(); expect(a.page.locator('[data-command-scope="picked"]')).to_contain_text('2개 선택'); expect(field).to_be_focused()  # (the pointer off the rows: a row's tip checks its reference)
+        a.page.keyboard.type('Compare them'); a.page.keyboard.press('Enter')
+        for _ in range(150):
+            if asked()['prompt'] == 'Compare them': break
+            a.page.wait_for_timeout(100)
+        expect(a.page.locator('[data-command-answer]')).to_contain_text('Purr.', timeout=15_000); assert asked()['context'][0]['text'].count('bibcat id: ') == 2, asked(); a.shot('hub-ask-these')
+        a.page.keyboard.press('Escape'); expect(box).to_have_count(0); a.page.keyboard.press('Escape')
+        # (Ctrl+K, nothing picked: the library)
+        a.page.keyboard.press('Control+k'); expect(box).to_be_visible(); expect(a.page.locator('[data-command-scope="library"]')).to_have_attribute('aria-checked', 'true')
+        a.page.keyboard.press('Escape'); expect(box).to_have_count(0)
+        # (citing in a style: a page tool, answered by this page, citation-js's. Asked from another thread: the page's requests pass this test's
+        # routes, which run only while Playwright is waited on here)
+        deep = next(i['id'] for i in items.values() if 'Deep Learning' in i['csl']['title'])
+        import concurrent.futures as _cf
+        with _cf.ThreadPoolExecutor(1) as pool:
+            asking = pool.submit(lambda: httpx.post(f'{SRV}/test/cite', json={'ids': [deep], 'style': 'apa', 'in_text': True}, timeout=40).json())
+            while not asking.done(): a.page.wait_for_timeout(100)
+            got = asking.result()
+        assert 'Goodfellow' in got['data']['bibliography'] and got['data']['in_text'].startswith('(Goodfellow'), got
+
+        # askcat organizing the library (a step of the server's, corecat 1.12): one entry on bibcat's Undo, undone and redone there at once
+        done = httpx.post(f'{SRV}/test/organize', json={'plan': ['new: Tidy/Deep', 'file: ' + next(i['id'] for i in items.values() if 'Deep Learning' in i['csl']['title']) + ' => Tidy/Deep']}).json()
+        assert done['undo']['id'].startswith('s'), done
+        tidy = a.page.locator('[data-section=collection]', has_text='Tidy'); expect(tidy).to_be_visible(timeout=15_000)
+        top = lambda what: a.page.get_by_role('button', name=what, exact=True)
+        top('실행 취소').click(); expect(tidy).to_have_count(0, timeout=15_000)
+        top('다시 실행').click(); expect(tidy).to_be_visible(timeout=15_000)
+        top('실행 취소').click(); expect(tidy).to_have_count(0, timeout=15_000)
 
         # a second browser of boss's, with nothing: takes the account's; what's done in one is in the other at once
         b = browse(); connect(b, 'boss'); expect(b.items).to_have_count(3, timeout=15_000)

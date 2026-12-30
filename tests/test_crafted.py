@@ -96,7 +96,7 @@ try:
         def connected(q, name): expect(q.locator('#btn-account')).to_have_attribute('aria-label', name, timeout=15_000)
         page.locator('#btn-account').click(); page.click('#account-connect'); page.wait_for_url(lambda u: u.startswith(f'{HUB}/connect/')); page.wait_for_load_state('load')
         page.fill('#server', SRV); page.click('button'); allow(page, 'boss', home); connected(page, 'boss')
-        titles = lambda: tab.items.locator('[data-cell=title] .sr-only').evaluate_all('(all) => all.map((e) => e.textContent)')
+        titles = lambda: tab.items.locator('[data-cell=title] [data-title]').evaluate_all('(all) => all.map((e) => e.dataset.title)')
         expect(tab.items.filter(has_text='With a link')).to_have_count(1, timeout=15_000); page.wait_for_timeout(1500)
         # (boss's own share: what's in it is all there, as is the old library; after a reload too)
         def all_there():

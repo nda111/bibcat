@@ -85,12 +85,13 @@ type Props = {
   /** they can be put in order by hand (the trash's can't) */ ordered: boolean
   /** dropped on a collection, a folder, "not in a collection" or the trash */ onDrop: (ids: string[], on: Drop) => void
   /** searched for: those of one's own under a heading of their own, and below them what's found online */ online?: ReactNode
+  /** one to scroll to (asked for from outside: its address) */ reveal?: { id: string } | null
 }
 
 /** The references of what's shown, as a table: clicked to pick one (Shift, Ctrl: several; or dragged over, from their numbers or from
  * where there are none); dragged by the pointer to a collection or a folder, or, in the library's own order, to another place there;
  * a right click for what can be done. A click where there are none picks none. On a phone, a finger's: see touch(). */
-export function ItemList({ items, numbers, folders, onFolder, picked, onPick, selecting, onOpen, sort, onSort, menu, folderMenu, compact, empty, beside, ordered, onDrop, online }: Props) {
+export function ItemList({ items, numbers, folders, onFolder, picked, onPick, selecting, onOpen, sort, onSort, menu, folderMenu, compact, empty, beside, ordered, onDrop, online, reveal }: Props) {
   const shownOnce = useRef(false), scroller = useRef<ScrollAreaHandle>(null)
   useEffect(() => { shownOnce.current = true }, [])
   // (a long library: each row always has its place in the page, what's in it only near sight: corecat's long-list.tsx)
@@ -271,6 +272,15 @@ export function ItemList({ items, numbers, folders, onFolder, picked, onPick, se
     last.current = to
   }
   useEffect(() => { if (last.current) long.current?.show(last.current) }, [picked])
+  // (on load its row may not be in the list yet: tried again each frame, a second at most)
+  useEffect(() => {
+    if (!reveal) return
+    last.current = anchor.current = reveal.id
+    let frame = 0, tries = 60
+    const go = () => { if (!long.current?.show(reveal.id) && --tries > 0) frame = requestAnimationFrame(go) }
+    go()
+    return () => cancelAnimationFrame(frame)
+  }, [reveal])
   useLayoutEffect(() => marks.pick(picked), [picked])
 
   // Dragged over, from a row's number or from where there are none, or with Ctrl from a row: a box drawn, and all it touches picked (with Ctrl, besides those
@@ -530,7 +540,7 @@ function cellOf(id: Col, i: Item, n: number | undefined, act: RowActs): ReactNod
     case 'title': return (
       <span className="flex min-w-0 flex-1 items-center">
         {/* (room at its end for the fade: over the room, until it's too long, then over its words) */}
-        <span className={cn('min-w-0 pr-5 font-medium', FADE, !i.csl.title && 'text-muted-foreground italic')}><ChangingText text={asText(i.csl.title) || t('untitled')} /></span>
+        <span data-title={asText(i.csl.title) || t('untitled')} className={cn('min-w-0 pr-5 font-medium', FADE, !i.csl.title && 'text-muted-foreground italic')}><ChangingText text={asText(i.csl.title) || t('untitled')} /></span>
         {/* (its address, opened from here) */}
         {webLink(i.csl.URL) && <a data-url href={webLink(i.csl.URL)} target="_blank" rel="noopener noreferrer" aria-label={t('openUrl')} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} className="text-muted-foreground/70 hover:text-primary/70 hover:bg-primary/10 relative z-10 -my-0.5 -ml-3.5 grid size-6 shrink-0 place-items-center rounded-md transition-colors duration-150"><Link2 className="size-3.5" /></a>}
       </span>

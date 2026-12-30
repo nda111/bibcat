@@ -2,10 +2,27 @@
 // and the earlier ones a line a feature ("Earlier"). The pictures are of invented papers only (public/news, made by tests/news_pictures.py
 // from tests/news_world.py), never of real papers or anyone's library.
 import type { News } from '@corecat/ui/components/whats-new'
-import { FileSearch, Rows3, Shapes, Wand2, Waypoints } from 'lucide-react'
+import { FileSearch, FolderTree, MessageCircle, Rows3, Shapes, Wand2, Waypoints } from 'lucide-react'
 
 export const RELEASES = 'https://github.com/nda111/bibcat/releases'
 export const NEWS: News[] = [
+  {
+    version: '2.4.0', date: '2027-01-01',
+    items: [
+      { picture: '/news/2.4.0-cat.webp', icon: MessageCircle,
+        en: { title: 'askcat can do what you can', text: 'askcat’s cat sits at the bottom right. Click it or press Ctrl+K and ask about what you’ve picked, the collection open, or the whole library: find, check and correct, fill in, merge, tag, file, find PDFs, cite, share. Each change comes as one card, and is one step to undo.' },
+        ko: { title: 'askcat이 내가 하는 일을 다 해요', text: '오른쪽 아래의 askcat 고양이를 누르거나 Ctrl+K를 눌러, 고른 문헌이나 열린 컬렉션, 서재 전체에 대해 부탁하세요. 찾기, 서지 확인과 고치기, 정보 채우기, 중복 합치기, 태그, 컬렉션, PDF 찾기, 인용, 공유까지 해요. 바꾸는 것은 카드 하나로 묻고, 되돌리기 한 번으로 돌아가요.' } },
+      { picture: '/news/2.4.0-same.webp',
+        en: { title: 'Already in your library', text: 'Add a reference you have already, and bibcat shows what differs and asks: merge, overwrite, keep yours, or add it separately. One choice for all, or one each; notes, tags and PDFs stay.' },
+        ko: { title: '이미 있는 문헌', text: '이미 있는 문헌을 추가하면 무엇이 다른지 보여 주고 합칠지, 덮어쓸지, 그대로 둘지, 따로 추가할지 물어요. 한 번에 모두 고르거나 하나씩 고를 수 있고, 메모와 태그, PDF는 그대로 남아요.' } },
+      { picture: '/news/2.4.0-ask.webp', icon: MessageCircle,
+        en: { title: 'Ask about your papers', text: 'Pick some references and ask: askcat reads them and their PDFs, or finds others by topic, and answers in the window. Continue in askcat for a longer talk.' },
+        ko: { title: '내 논문에 대해 묻기', text: '문헌을 골라 물어보세요. askcat이 그 문헌과 PDF를 읽거나 주제로 다른 문헌을 찾아 창에서 답해요. 길게 이야기하려면 askcat에서 이어 가요.' } },
+      { picture: '/news/2.4.0-organize.webp', icon: FolderTree,
+        en: { title: 'Organize in one go', text: 'Ask askcat to organize your library: its plan comes as one card, collections before and after. Untick what you don’t want; what’s done is one step for Undo.' },
+        ko: { title: '서재 한 번에 정리', text: 'askcat에게 서재 정리를 부탁하면 정리 계획이 카드 하나로 와요. 컬렉션의 전과 후가 보이고, 원하지 않는 것은 체크를 빼면 돼요. 정리한 것은 실행 취소 한 번으로 되돌려요.' } },
+    ],
+  },
   {
     version: '2.3.0', date: '2026-12-18',
     items: [

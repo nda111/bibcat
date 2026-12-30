@@ -15,8 +15,9 @@
 import { useSyncExternalStore } from 'react'
 import { createSync, LATER, type Kept } from '@corecat/client/sync'
 import { askFirst, type FirstChoice } from '@corecat/ui/first-connect'
+import { forgetRecentCommands } from '@corecat/ui/ask'
 import { createAside, type Aside as AsideOf } from '@corecat/client/aside'
-import { apply, clearHere, libraryStore, newId, onChanges, fileOf, followFiles, read, setGuard, write, type Attachment, type Change, type Collection, type Item } from './library'
+import { apply, clearHere, libraryStore, newId, onChanges, fileOf, followFiles, read, serverStep, setGuard, setServerSteps, write, type Attachment, type Change, type Collection, type Item } from './library'
 import { createFiles, type Node } from '@corecat/client/files'
 import { toast } from 'sonner'
 import { flat, guard, loadRoots, personal, roleOf, route, streams } from './shares'
@@ -47,7 +48,7 @@ const engine = createSync<Copy, Change>({
   app: 'bibcat',
   local: {
     ...(flat.accountLocal as unknown as Omit<import('@corecat/client/sync').Local<Copy, Change>, 'clear'>),
-    clear: async (account?: string) => { await putAside(account ?? engine.kept.account); await clearHere(); forgetFiles(); for (const a of await kept.list()) if (a.kind === 'account') await kept.drop(a.id) },
+    clear: async (account?: string) => { await putAside(account ?? engine.kept.account); await clearHere(); forgetFiles(); forgetRecentCommands(); for (const a of await kept.list()) if (a.kind === 'account') await kept.drop(a.id) },
   },
   keep: {
     load: () => read<Kept<Change>>('meta', KEPT),
@@ -413,5 +414,18 @@ if (typeof window !== 'undefined') {
   conn.hub.on('server', (kind, data) => {
     const d = data as { recent?: boolean; uses?: boolean } | undefined
     if (kind === 'files' && !d?.recent && !d?.uses) ask()
+    // (a step of bibcat's the server made, undid or redid: as one entry on Undo)
+    const s = data as { app?: string; id?: unknown; state?: unknown } | undefined
+    if (kind === 'step' && s?.app === 'bibcat' && typeof s.id === 'string' && (s.state === 'done' || s.state === 'undone')) serverStep(s.id, s.state)
+  })
+  setServerSteps(async (id, direction) => {
+    try {
+      const r = await conn.hub.api('POST', `/api/bibcat/_steps/${encodeURIComponent(id)}/${direction}`)
+      if (r.status === 409) return true // (done already, in another tab or askcat's box: the bus tells how it is)
+      if (r.status >= 400) { toast.error(t(r.status === 404 ? 'stepGone' : 'stepFailed')); return false }
+      const left = (r.body as { skipped?: unknown[] } | undefined)?.skipped?.length ?? 0
+      if (left) toast.info(t('stepLeft', { n: String(left) }))
+      return true
+    } catch { toast.error(t('stepFailed')); return false }
   })
 }

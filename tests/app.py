@@ -46,16 +46,25 @@ class App:
     def shot(self, name):
         if shots: self.page.wait_for_timeout(500); self.page.screenshot(path=shots / f'{name}.png')
     def button(self, name): return self.page.get_by_role('button', name=name, exact=True)
-    def titles(self): return [i.locator('[data-cell=title] .sr-only').text_content() for i in self.items.all()]
+    def titles(self): return [i.locator('[data-cell=title] [data-title]').get_attribute('data-title') for i in self.items.all()]
     def take(self, files):
         """Files imported (of several references: all of them, as the dialog has them checked to begin with)"""
         self.picker.set_input_files(files); picker = self.page.locator('[data-import]')
         try: picker.wait_for(timeout=2500)
         except Exception: return
         picker.get_by_role('button', name=re.compile('개 가져오기$')).click(); picker.wait_for(state='detached')
+    def apart(self):
+        """Those the library has already, added apart after all (another edition): for all, in the dialog that asks (task 63)"""
+        same = self.page.locator('[data-same]'); same.locator('[data-same-all]').get_by_role('radio', name='따로 추가').click(); same.locator('[data-same-go]').click(); expect(same).to_have_count(0)
     def add(self, text):
         expect(self.dialog).to_have_count(0)  # (the one before gone first: what's typed is for the new one)
         self.page.keyboard.press('n'); self.dialog.get_by_role('textbox').fill(text); self.dialog.get_by_role('button', name='추가', exact=True).click()
+        # (one the library has already, added again as the test means to: apart, as another edition)
+        same = self.page.locator('[data-same]')
+        for _ in range(100):
+            if same.count(): self.apart(); break
+            if not self.dialog.count(): break
+            self.page.wait_for_timeout(50)
 
 
 @contextlib.contextmanager

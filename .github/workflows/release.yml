@@ -3,7 +3,8 @@ name: Release
 # bibcat's release files: the extension's store zip and the server plugin's wheel (bibcat-server, with bibcat's build in it, for a
 # server's own site). Run by hand: built and tested only (publish left off). A vX.Y.Z tag pushed: both on the tag's GitHub release, its
 # notes the version's section of CHANGELOG.md. hubcat bundles the plugin: after a release, write hubcat a task to move its bibcat-server
-# pin. corecat comes from its release files (the URLs in package.json and pyproject.toml).
+# pin. corecat comes from its release files (the URLs in package.json and pyproject.toml). From 2.4.0 the wheel on a release is the one
+# staged after the full suite (put on a draft release by hand): this build is only compared with it.
 on:
   push:
     tags: ['v*']
@@ -64,6 +65,30 @@ jobs:
         if: env.PUBLISH == 'true' && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
+        # (a release that already has its files, put there from the local stage before the tag (2.4.0 on: a draft with the wheel the
+        # full suite passed on), keeps them: hubcat locks those bytes' hashes. This build's files are then only compared with those on
+        # it, by what they hold (a wheel's RECORD and WHEEL left out): the job fails if they differ. A file built here that isn't on
+        # the release (the extension's zip, when the extension isn't released) is left off)
         run: |
-          gh release upload "${GITHUB_REF_NAME}" apps/extension/.output/*-chrome.zip dist/*.whl --clobber \
-            || gh release create "${GITHUB_REF_NAME}" apps/extension/.output/*-chrome.zip dist/*.whl --title "bibcat ${GITHUB_REF_NAME}" --notes-file notes.md
+          have=$(gh release view "$GITHUB_REF_NAME" --json assets -q '.assets | length' 2>/dev/null || echo none)
+          if [[ "$have" == none ]]; then
+            gh release create "$GITHUB_REF_NAME" apps/extension/.output/*-chrome.zip dist/*.whl --title "bibcat $GITHUB_REF_NAME" --notes-file notes.md
+          elif [[ "$have" == 0 ]]; then
+            gh release upload "$GITHUB_REF_NAME" apps/extension/.output/*-chrome.zip dist/*.whl
+          else
+            echo "The release has its files already; they are kept. Compared with this build's:"
+            mkdir -p kept && gh release download "$GITHUB_REF_NAME" -D kept
+            (cd kept && sha256sum *)
+            differ=0 same=0
+            for f in apps/extension/.output/*-chrome.zip dist/*.whl; do
+              n=$(basename "$f"); k="kept/$n"; sha256sum "$f"
+              if [[ ! -f "$k" ]]; then echo "$n: not on the release, left off"; continue; fi
+              rm -rf cmp && mkdir -p cmp/a cmp/b
+              (cd cmp/a && unzip -q "../../$f"); (cd cmp/b && unzip -q "../../$k")
+              [[ "$n" == *.whl ]] && rm -f cmp/*/*.dist-info/{RECORD,WHEEL}
+              if diff -r cmp/a cmp/b; then echo "$n: the same files"; same=$((same + 1)); else echo "$n: differs"; differ=1; fi
+            done
+            for k in kept/*; do [[ -e "dist/$(basename "$k")" || -e "apps/extension/.output/$(basename "$k")" ]] || echo "$(basename "$k"): on the release, not built here"; done
+            [[ $same -gt 0 ]] || { echo "None of this build's files is on the release"; differ=1; }
+            exit $differ
+          fi

@@ -12,7 +12,8 @@ import { authorsOf, yearOf } from './library'
 import { saveToDrive } from './drive'
 import { t } from './i18n'
 import { useKept } from './kept'
-import { addCollection, addItems, byRank, libraryStore, useLibrary, type Collection, type Csl, type Item } from './library'
+import { addCollection, addItems, byRank, libraryStore, newId, useLibrary, type Collection, type Csl, type Item } from './library'
+import { addAsked } from './same'
 import { FadeText } from './FadeText'
 import { roleOf } from './shares'
 import { identify, lookUp } from './lookup'
@@ -46,7 +47,10 @@ export function AddDialog({ open, onClose, onAdded, onShow, onImport, onByHand, 
     setBusy(true)
     try {
       const { found, missed } = await fromText(text)
-      if (found.length) onAdded(addItems(found, also))
+      // (one there already: asked about first, as wherever references are added; not gone on with, nothing added)
+      const got = found.length ? await addAsked(found.map((csl) => ({ csl, tags: also.tags, collections: also.collections }))) : null
+      if (found.length && !got) return
+      if (got) { onAdded(got.added); if (got.updated) toast.success(t('sameUpdated', { n: String(got.updated) })) }
       if (missed.length) toast.error(t('notFound', { what: missed.slice(0, 3).join(', ') + (missed.length > 3 ? '…' : '') }), { duration: 10_000 })
       if (found.length && !missed.length) onClose()
       else setText(missed.join('\n'))
@@ -204,23 +208,24 @@ export type Importing = { name: string; items: Incoming[]; collections: LibraryF
 /** Its collections made here (one there already, of the same name in the same place, taken as it is), and the references chosen in them,
  * and in `also` (where they're being added) */
 export function importChosen(what: Importing, chosen: Set<number>, also: Partial<Item>) {
-  const made = new Map<string, string>()
+  // (the file's collections: one of the same name in the same place is that one; the others made, in the same step as the references)
+  const made = new Map<string, string>(), news: Collection[] = []
   const idOf = (fileId: string): string => {
     const known = made.get(fileId)
     if (known) return known
     const c = what.collections.find((x) => x.id === fileId)!, parent = c.parent && what.collections.some((x) => x.id === c.parent) ? idOf(c.parent) : (also.collections?.[0] ?? null)
-    const same = [...libraryStore.get().collections.values()].find((x) => x.name === c.name && x.parent === parent)
-    const id = same?.id ?? addCollection(c.name, parent).id
+    const same = [...libraryStore.get().collections.values(), ...news].find((x) => x.name === c.name && x.parent === parent)
+    const id = same?.id ?? newId()
+    if (!same) news.push({ id, name: c.name, parent, added: Date.now() })
     made.set(fileId, id)
     return id
   }
-  const added: Item[] = []
-  what.items.forEach((i, k) => {
-    if (!chosen.has(k)) return
-    const collections = [...new Set([...(also.collections ?? []).filter(() => !i.collections.length), ...i.collections.map(idOf)])]
-    added.push(...addItems([i.csl], { collections, tags: [...new Set([...(also.tags ?? []), ...i.tags])], note: i.note }))
-  })
-  return added
+  const list = what.items.flatMap((i, k) => chosen.has(k) ? [{
+    csl: i.csl, note: i.note, files: also.files,
+    collections: [...new Set([...(also.collections ?? []).filter(() => !i.collections.length), ...i.collections.map(idOf)])],
+    tags: [...new Set([...(also.tags ?? []), ...i.tags])],
+  }] : [])
+  return addAsked(list, news)
 }
 
 /** Which of a file's references to import: each checked (all to begin with; Shift: those between too), or a collection's all at once */

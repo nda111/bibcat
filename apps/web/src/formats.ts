@@ -36,14 +36,16 @@ export function parse(text: string): Csl[] {
   try {
     // (CSL-JSON: read as JSON first; citation-js takes it as objects)
     const json = trimmed.startsWith('[') || trimmed.startsWith('{')
-    const found = json ? new Cite(JSON.parse(trimmed)).data : new Cite(trimmed, { forceType: guess(trimmed) }).data
+    // (no type guessed: citation-js finds it; a forceType of undefined would find none)
+    const type = guess(trimmed), found = json ? new Cite(JSON.parse(trimmed)).data : new Cite(trimmed, type ? { forceType: type } : {}).data
     return found.map((c) => clean(c as Csl))
   } catch (e) {
     console.warn(e)
     return []
   }
 }
-const guess = (text: string) => text.startsWith('@') ? '@bibtex/text' : /^TY {2}- /m.test(text) ? '@ris/file' : undefined
+// (BibTeX: an entry at a line's start, after comments such as "% moved out of main.bib" too)
+const guess = (text: string) => /^\s*@[a-z]+\s*[{(]/im.test(text) ? '@bibtex/text' : /^TY {2}- /m.test(text) ? '@ris/file' : undefined
 
 // ---- bibcat's own file: the references with what bibcat keeps of them (tags, notes) and the collections they're in, one in another
 // (what's attached isn't in it: files are kept apart)
@@ -147,7 +149,53 @@ export function write(items: Item[], as: Format, collections: Map<string, Collec
   if (as === 'enw') return writeEnw(items)
   if (as === 'csl') return JSON.stringify(items.map((i) => ({ ...i.csl, id: keyOf(i) })), null, 2)
   const cite = new Cite(asData(items))
-  return as === 'bibtex' ? cite.format('bibtex', { format: 'text' }) : cite.format('ris', { format: 'text' })
+  return as === 'bibtex' ? tidyBibtex(cite.format('bibtex', { format: 'text' }), items) : cite.format('ris', { format: 'text' })
+}
+
+/** citation-js's BibTeX as people expect it: an arXiv preprint as @misc with its eprint (not @article with no journal); in a title (and a
+ *  venue), the words a style mustn't lower-case kept in braces (LoRA, BERT, GPT-3), and no others (citation-js braces every capitalized
+ *  word); a paper's publisher as `publisher` (citation-js writes a conference paper's as `organization`) */
+function tidyBibtex(text: string, items: Item[]): string {
+  const entries = text.split(/\n(?=@)/)
+  const byItem = entries.length === items.length
+  return entries.map((e, k) => {
+    e = e.replace(/^(\s*(?:title|booktitle|journal) = \{)(.*)(\},?)$/gm, (_, a: string, v: string, b: string) => a + protectTitle(v) + b)
+      .replace(/^(\s*)organization = \{/m, '$1publisher = {')
+    const eprint = byItem && items[k] ? preprintOf(items[k].csl) : null
+    if (!eprint) return e
+    const lines = e.split('\n').filter((l) => !/^\s*(journal = |publisher = \{arXiv\}|number = \{arXiv:)/i.test(l))
+    const end = lines.findLastIndex((l) => l.trim() === '}')
+    lines.splice(end < 0 ? lines.length : end, 0, `\teprint = {${eprint}},`, '\tarchivePrefix = {arXiv},')
+    return lines.join('\n').replace(/^@\w+\{/, '@misc{')
+  }).join('\n')
+}
+
+/** An arXiv preprint's number: one known by its arXiv number (number, address or DOI) and published nowhere else */
+export function preprintOf(csl: Csl): string | null {
+  const venue = String(csl['container-title'] ?? '')
+  if ((venue && !/arxiv/i.test(venue)) || (csl.type && !['article', 'manuscript', 'preprint'].includes(csl.type))) return null
+  for (const x of [csl.number, csl.URL, csl.DOI]) {
+    const m = /(?:arxiv[:.]\s*|arxiv\.org\/(?:abs|pdf)\/)(\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?\/\d{7})/i.exec(String(x ?? ''))
+    if (m?.[1]) return m[1]
+  }
+  return null
+}
+
+/** A BibTeX title: braces only round what a style mustn't lower-case, a word with a capital past its first letter (LoRA, BERT, GPT-3) */
+export function protectTitle(v: string): string {
+  v = v.replace(/\{([A-Z][a-z]+)\}/g, '$1')
+  let out = '', depth = 0
+  for (let k = 0; k < v.length;) {
+    const ch = v[k]
+    if (ch === '\\') { out += v.slice(k, k + 2); k += 2; continue }
+    if (ch === '{' || ch === '}') { depth += ch === '{' ? 1 : -1; out += ch; k++; continue }
+    const m = depth === 0 ? /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*/.exec(v.slice(k)) : null
+    if (!m) { out += ch; k++; continue }
+    const word = m[0]
+    out += word.split('-').some((p) => /[A-Z]/.test(p.slice(1))) ? `{${word}}` : word
+    k += word.length
+  }
+  return out
 }
 /** What it's cited by in BibTeX: the first author's family name, the year, the title's first word (as Zotero makes them) */
 export function keyOf(i: Item) {

@@ -6,7 +6,8 @@
   App(picks=True)), which a reference only points at, by node. Where each is used is told to the storage (settle: as the server
   starts, and as a page asks, once its library is in step), so dbcat says it before one is trashed. Those kept the 2.0 way (the data
   folder's bibcat/files/<account>/<sha256>) are put there as the server starts (store_ready), each once (bibcat_moved): the same file
-  there already is that one, else in AppData/bibcat; they stay where they were too, for an older bibcat. /api/bibcat/files... goes on
+  there already is that one, else in AppData/bibcat; they stay where they were too, for an older bibcat, until the account is deleted
+  (each folder says whose it is: OWNER). /api/bibcat/files... goes on
   for 2.0 pages and the extension: what's sent is kept both ways, what's asked for comes from either. No route here trashes or
   replaces a file in the storage: it's the person's. Only the account reads them, and the others in a collection it shares, the PDFs
   that collection's references have (and only through bibcat: the rest of its files aren't theirs to see);
@@ -22,6 +23,8 @@
   /api/bibcat/cvf (where CVF has a paper of CVPR, ICCV or WACV) and /api/bibcat/paper (the PDF itself, passed on). No other address is
   ever fetched, and nothing of the account is sent.
 
+- tools for askcat's models (tools.py: find, get, add; corecat 1.10), the account's own library only.
+
 It carries bibcat's pages too (web/, put in the wheel by hatch_build.py), for a server's own site (corecat's site.py)."""
 import hashlib
 import json
@@ -30,6 +33,7 @@ import os
 import re
 import time
 import secrets
+import shutil
 import threading
 from importlib.metadata import PackageNotFoundError, version as _dist_version
 from pathlib import Path
@@ -63,7 +67,7 @@ def _web():
 MAX_FILE = 512 * 1024 * 1024
 FILE_NAME = re.compile(r'^[0-9a-f]{64}$')
 
-app = App(name='bibcat', version=_version(), caps=['add', 'add-once', 'collections'], sync=True, corecat='>=1.6,<2', web=_web(), repo='nda111/bibcat', picks=True)
+app = App(name='bibcat', version=_version(), caps=['add', 'add-once', 'collections'], sync=True, corecat='>=1.12.0,<2', web=_web(), repo='nda111/bibcat', picks=True, skills='skills')
 
 # (bibcat 2.0's first try at mail, before corecat 1.3.0 had it: made by a step already run on servers that tried it, then gone. Steps are
 # never taken away: the server counts them)
@@ -102,11 +106,101 @@ def files_root(core) -> Path:
     return Path(core.config.data_dir) / 'bibcat' / 'files'
 
 
-def files_of(core, uid) -> Path:
-    """An account's PDFs kept the 2.0 way: a folder of its own in the data folder (or, if only there, beside the database)"""
-    at = files_root(core) / str(uid)
-    old = Path(core.db.path).parent / 'bibcat' / 'files' / str(uid)
+def roots_of(core) -> list[Path]:
+    """Both places 2.0's PDFs may be: the data folder's, and the one beside the database where that's another"""
+    root, old = files_root(core), Path(core.db.path).parent / 'bibcat' / 'files'
+    return [root] + ([old] if old != root else [])
+
+
+def space_of(core, uid) -> str | None:
+    """The account's own key (users.space: random, never another's, given by corecat as it's made), or none"""
+    r = core.db.one('select space from users where id = ?', uid)
+    return r['space'] if r and r['space'] else None
+
+
+OWNER = '.owner'  # (in each account's folder: whose it is, its space. SQLite gives the newest account's number again once it's gone,
+                  # and corecat 1.8.0 lets it; the folder is named by the number. 2.3.0 and older make folders without it)
+
+
+def owner_of(folder: Path) -> str | None:
+    try:
+        return (folder / OWNER).read_text().strip() or None
+    except FileNotFoundError:
+        return None
+
+
+def mark(folder: Path, space: str):
+    part = folder / f'{OWNER}.{secrets.token_hex(4)}.part'
+    part.write_text(space)
+    part.replace(folder / OWNER)
+
+
+ASIDE, ASIDE_NAME = 7 * 86400, re.compile(r'^\d+-(\d+)-[0-9a-f]{8}$')
+
+
+def put_aside(folder: Path):
+    """A folder that's no account's now, out of every read: in bibcat/gone, deleted a week later (tidy_folders). Not at once: a database
+    put back from a backup may have the account again, and then an admin can put the folder back by hand"""
+    aside = folder.parent.parent / 'gone'
+    aside.mkdir(exist_ok=True)
+    folder.rename(aside / f'{folder.name}-{int(time.time())}-{secrets.token_hex(4)}')
+
+
+def owned(core, uid, make=False) -> str:
+    """The account's folders, in both places, its own: one of another (a deleted account's of the same number) put aside, one with no
+    mark (2.3.0's) marked as the account's; `make`: the data folder's made if it isn't there. Its space; 503 where that can't be"""
+    space = space_of(core, uid)
+    if not space:
+        raise HTTPException(503, 'the account has no key for its files')
+    with turn(uid):
+        for root in roots_of(core):
+            folder = root / str(uid)
+            try:
+                if folder.is_dir() and owner_of(folder) not in (None, space):
+                    put_aside(folder)
+                if folder.is_dir() and owner_of(folder) is None:
+                    mark(folder, space)
+            except OSError as e:
+                print(f"bibcat: an earlier account's PDFs could not be put aside, or the folder marked ({uid}): {e}")
+                raise HTTPException(503, "the account's files can't be read now")
+        if make and not any((root / str(uid)).is_dir() for root in roots_of(core)):
+            folder = files_root(core) / str(uid)
+            folder.mkdir(parents=True, exist_ok=True)
+            mark(folder, space)
+    return space
+
+
+def files_of(core, uid, make=False) -> Path:
+    """An account's PDFs kept the 2.0 way: a folder of its own in the data folder (or, if only there, beside the database), never what
+    another account of the same number left (owned)"""
+    owned(core, uid, make)
+    at, old = files_root(core) / str(uid), roots_of(core)[-1] / str(uid)
     return old if not at.is_dir() and old.is_dir() else at
+
+
+def tidy_folders(core):
+    """(As the server starts, and every hour) The folders of accounts there no longer are put aside, those of the others marked as theirs;
+    what was put aside a week ago deleted. With no account at all in the database, nothing is touched: it may not be the one these files
+    are of"""
+    if not core.db.one('select 1 from users'):
+        return
+    for root in roots_of(core):
+        for d in sorted(root.iterdir()) if root.is_dir() else []:
+            if not d.is_dir() or not d.name.isdigit() or str(int(d.name)) != d.name:
+                continue
+            uid = int(d.name)
+            try:
+                with turn(uid):
+                    if space_of(core, uid):
+                        owned(core, uid)
+                    elif not account(core, uid) and d.is_dir():
+                        put_aside(d)
+            except (OSError, HTTPException) as e:
+                print(f'bibcat: a folder of PDFs not looked after ({uid}): {e}')
+        aside = root.parent / 'gone'
+        for d in aside.iterdir() if aside.is_dir() else []:
+            if (at := ASIDE_NAME.match(d.name)) and time.time() - int(at[1]) > ASIDE:
+                shutil.rmtree(d, ignore_errors=True)  # (what's left of it, next time)
 
 
 def who_is(user):
@@ -188,8 +282,8 @@ async def put_file(name: str, user, request, core):
     """A file, kept if what's sent is what it's named for (its SHA-256); one there already is left as it is"""
     if not FILE_NAME.match(name):
         raise HTTPException(400, 'a file is named by its SHA-256, in hex')
+    space = await run_in_threadpool(owned, core, user['id'], True)
     folder = files_of(core, user['id'])
-    folder.mkdir(parents=True, exist_ok=True)
     target = folder / name
     if target.is_file():
         try:
@@ -215,7 +309,7 @@ async def put_file(name: str, user, request, core):
                 raise HTTPException(400, 'what was sent is not the file it is named for')
             # (sent by a 2.0 page or the extension: kept the old way, and in the storage too, so it's never in one place only. In a
             # thread: cutting a big one takes seconds, and the server goes on answering meanwhile)
-            await run_in_threadpool(keep, core, user['id'], part, target)
+            await run_in_threadpool(keep, core, user['id'], part, target, space)
         except StoreError as e:
             raise HTTPException(e.status, e.detail)
         finally:
@@ -234,10 +328,13 @@ def room(core, uid, folder: Path, more: int):
         raise HTTPException(e.status, e.detail)
 
 
-def keep(core, uid, part: Path, target: Path):
+def keep(core, uid, part: Path, target: Path, space: str):
     """A PDF that's come whole: in its place, and in the storage. Not taken there: not kept here either, so it isn't listed as kept, and
     the page that has it sends it again"""
     with turn(uid):
+        # (the account deleted as it was sent: no one's now, least of all the next of its number)
+        if space_of(core, uid) != space or owner_of(target.parent) != space or not part.is_file():
+            raise HTTPException(401, 'the account is gone')
         new = not target.is_file()
         if new:
             part.replace(target)
@@ -282,6 +379,12 @@ def shared_file(core, uid, name) -> tuple[str, Path | dict | None]:
             if f.is_file():
                 return 'ok', f
     return state, None
+
+
+def moved_node(core, uid, sha) -> str | None:
+    """The node a 2.0 PDF of the account's was put in the storage as (bibcat_moved), if any"""
+    r = core.db.one('select node from bibcat_moved where account = ? and sha256 = ?', uid, sha)
+    return r['node'] if r else None
 
 
 def own_file(core, uid, name) -> Path | dict | None:
@@ -396,6 +499,8 @@ def move_one(core, uid, path: Path, lib=None) -> str | None:
     if not store or not FILE_NAME.match(path.name) or not path.is_file():
         return None
     with turn(uid):
+        if not space_of(core, uid) or owner_of(path.parent) != space_of(core, uid):  # (never another's of the number: owned first)
+            return None
         sha = path.name
         done = core.db.one('select node from bibcat_moved where account = ? and sha256 = ?', uid, sha)
         if done:
@@ -416,6 +521,7 @@ def move_in(store):
     global _stopped
     with _moving:
         _stopped = None
+        tidy_folders(app.core)
         _move_in(app.core)
 
 
@@ -425,7 +531,9 @@ AGAIN = 86400
 
 @app.on('tidy')
 def go_on():
-    """(asked every hour) The mover stopped for want of room a day ago: again, in a thread of its own"""
+    """(asked every hour) The folders of deleted accounts put aside, or deleted. The mover stopped for want of room a day ago: again, in a thread of its
+    own"""
+    tidy_folders(app.core)
     if _stopped and time.time() - _stopped >= AGAIN and not _moving.locked():
         threading.Thread(target=move_in, args=(app.core.store,), daemon=True).start()
 
@@ -437,10 +545,8 @@ def _move_in(core):
         n = live(core, row['node'])
         if n and n['id'] != row['node']:
             core.db.run('update bibcat_moved set node = ? where account = ? and sha256 = ?', n['id'], row['account'], row['sha256'])
-    root = files_root(core)
-    roots = [root] + ([old] if (old := Path(core.db.path).parent / 'bibcat' / 'files') != root else [])
     n = 0
-    for at in roots:
+    for at in roots_of(core):
         if _stopped:
             break
         for d in sorted(at.iterdir()) if at.is_dir() else []:
@@ -850,3 +956,6 @@ def paper(user, url: str = ''):
                 yield chunk
     media_type, headers = as_pdf()
     return StreamingResponse(read(), media_type=media_type, headers={**headers, 'Cache-Control': 'no-store', 'Content-Length': str(size)})
+
+
+from . import tools  # noqa: E402,F401  (its tools: askcat's models' way into the library)

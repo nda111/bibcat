@@ -277,7 +277,7 @@ for said in ('text/html', 'Text/html', 'x/y, text/html', 'text/xml', 'image/svg+
 # no room: refused before a byte is kept, its length said or not; and not listed as kept
 MB = 1 << 20
 def quota(n): core.db.run('update users set store_quota = ? where id = 1', n)
-def here(): return sum(f.stat().st_size for f in folder.iterdir())
+def here(): return sum(f.stat().st_size for f in folder.iterdir() if f.name != ".owner")  # (whose it is: 2.3.1)
 def send(b, chunked=False): return q.put(f'/api/bibcat/files/{sha(b)}', content=iter([b[i:i + 65536] for i in range(0, len(b), 65536)]) if chunked else b)
 def kept(b): return sha(b) in [f['hash'] for f in q.get('/api/bibcat/files').json()['files']]
 quota(store.used(1) + 3 * MB); big = os.urandom(4 * MB)

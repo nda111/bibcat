@@ -1,6 +1,6 @@
 {
   "name": "@bibcat/extension",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
@@ -17,6 +17,6 @@
     "wxt": "^0.21.5"
   },
   "dependencies": {
-    "@corecat/extension": "https://github.com/nda111/corecat/releases/download/v1.8.0/corecat-extension-1.8.0.tgz"
+    "@corecat/extension": "file:/home/airlab/.cache/csw-studio/stage/corecat/v1.13-dev/corecat-extension-1.13.0-dev.6.gc079c1b.deb0cd94.tgz"
   }
 }

@@ -96,7 +96,7 @@ try:
             q.locator('#btn-account').click(); q.click('#account-switch'); allow(q, name, back); connected(q, name)
         page.locator('#btn-account').click(); page.click('#account-connect'); page.wait_for_url(lambda u: u.startswith(f'{HUB}/connect/')); page.wait_for_load_state('load')
         page.fill('#server', SRV); page.click('button'); allow(page, 'boss', home); connected(page, 'boss')
-        titles = lambda: sorted(tab.items.locator('[data-cell=title] .sr-only').evaluate_all('(all) => all.map((e) => e.textContent)'))  # (at once: rows come and go)
+        titles = lambda: sorted(tab.items.locator('[data-cell=title] [data-title]').evaluate_all('(all) => all.map((e) => e.dataset.title)'))  # (at once: rows come and go)
         BOSS, CAT = ['Own of boss', 'Shared one', 'Shared two'], ['Own of cat']
         until(titles, lambda t: t == BOSS)
         far = ctx.new_page(); far.goto(other); connected(far, 'boss')

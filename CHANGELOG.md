@@ -3,6 +3,60 @@
 What changed in each release of bibcat. The web app, the extension and the server plugin have one version together. The full notes,
 with how to install and update, are on [GitHub Releases](https://github.com/nda111/bibcat/releases).
 
+## 2.4.0 (2027-01-01)
+
+**New**
+
+- askcat can do what you can in bibcat. In every page, askcat's cat sits at the bottom right, wearing bibcat's mortarboard: click it,
+  or press Ctrl+K (⌘K), and ask, about the references you've picked, the collection or tag you have open, or the whole library, with a
+  few suggestions to start from. "Ask askcat" in a reference's details and in the menu of those picked opens the same window. While it
+  works the cat shows what it's doing; a change it wants to make comes as one card, the references it would change marked in the list.
+  Shown only where askcat can answer. Needs a server with corecat 1.13 and askcat.
+- Every change askcat makes is asked first, as one card you approve in whole or in part (a box for each reference, or each field), and
+  is one step to undo: from askcat's answer or bibcat's Undo (and done again with Redo). Anything you changed since is left as you made
+  it, field by field. Erasing from the trash, leaving or ending a share and answering an invite can't be undone, and their cards say so.
+- What askcat can do with your library, as you would in its pages:
+  - Find references by the words of a topic, as you'd say it (hyphenated words by their parts too, abstracts, tags and notes read, the
+    best matches first, and where each was found), by year, type, tag and whether it has a PDF; list a collection, a tag, the unfiled or
+    the trash; read one in full with its PDF and notes; see the works it cites and those citing it (said to be outside your library).
+  - Add by DOI or arXiv number, or from BibTeX, RIS or CSL-JSON, written in the chat or a file in your files, with a box for each, into a
+    collection if you say. Those you have already are merged, overwritten, kept or added apart, as you choose, with what differs shown.
+  - Change many fields of many references at once; fill in what they lack from their DOI or arXiv number; merge those that are there
+    twice, as Tidy up does; tag, untag, and rename or delete a tag everywhere; file into or out of collections (out of all of them too);
+    edit notes; trash, restore and erase.
+  - Check references as the reference check does, and put them right from what was found, the check kept with them; search online
+    (Crossref and Semantic Scholar); find a free PDF, as published first, else arXiv's, put in your files (AppData/bibcat/PDFs) and attached.
+  - Attach a PDF from your files, and detach one (the file stays); export as BibTeX, RIS or CSL-JSON, into your files too; cite in APA,
+    IEEE, MLA, Harvard or Vancouver (with bibcat open in your browser, whose citation styles it uses).
+  - Make, rename, move (to any place among the others), merge and remove collections; organize the whole library, or split one collection into
+    collections inside it, by one plan shown as one card: the collections before and after, a box for each part, each reference
+    moved into its new collection, and how many were left as they were.
+  - Share a collection, see who's in it, change what someone may do, take back an invite, let someone go, leave one, or stop sharing it;
+    send references to someone's mailbox (the mail says it was sent with askcat); read your mailbox and answer an invite.
+  - Each reference can be named by its title, or the start of its id, so a small model can name them right.
+  What askcat looks up outside, the server asks (Crossref, DataCite, OpenAlex, Semantic Scholar, OpenReview, CVF, ACL Anthology, arXiv),
+  sending only what it needs (an identifier, a title), and only public addresses, within a size and a time limit.
+- References you add that your library has already are no longer skipped or added twice: bibcat asks, for each, whether to merge
+  (fill in what yours lacks, keeping what it has), overwrite (the new details over yours), keep it as it is, or add it separately (as
+  another edition), with one choice for all at the top, and shows what differs. Its notes, tags, collections and PDFs stay whichever you
+  choose, and the whole add is one step to undo. This is so when importing a file, dropping a PDF, adding by DOI or arXiv number,
+  adding related works, adding what pdfcat offers, and when askcat adds references.
+- An address opens one reference: `#item=<id>` after bibcat's address, with the id bibcat gives other apps and askcat (pdfcat's "Open in
+  bibcat" uses it). It's shown wherever it is, the trash too, picked and scrolled to.
+
+**Fixed**
+
+- BibTeX export: an arXiv preprint is `@misc` with its `eprint` and `archivePrefix`, not `@article` with no journal. In titles, a word a
+  style mustn't lower-case is kept in braces (LoRA, BERT, GPT-3), and ordinary words no longer are; so in a venue's name ("Proceedings
+  of {NAACL}-{HLT}"). A conference paper's publisher is `publisher`, not `organization`. askcat's export writes it the same way, with the
+  same keys (Hu2021LoRA).
+- A .bib file that starts with comments (lines beginning with `%`, as a script that tidies main.bib writes) is read: bibcat said it
+  found no references in it.
+- Server: a deleted account's PDFs can't come to the next account. They stayed in the server's data folder under the account's number, which
+  the next account made could be given, and that account could then list and read them. Now they're put aside (`bibcat/gone` in the data
+  folder, where bibcat reads nothing) and deleted a week later; so are those left by accounts deleted before the update. Each folder now says
+  whose it is. Nothing in the database changes, so going back to 2.3.0 works. Where a new account had such a number before the update, check its files: what it was given stays.
+
 ## 2.3.0 (2026-12-18)
 
 **New**

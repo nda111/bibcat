@@ -1,3 +1,5 @@
+import { AskcatMark } from '@corecat/ui/ask'
+import { askAboutItems, BibcatCommand, servePageToolsOnce, useAskReady } from './ask'
 import type { MenuItem } from '@corecat/ui/components/action-menu'
 import { Button } from '@corecat/ui/components/button'
 import { ButtonMenu } from '@corecat/ui/components/button-menu'
@@ -29,12 +31,14 @@ import type { Drop } from './drag'
 import { Drawer } from './Drawer'
 import { useSwipe } from './swipe'
 import { read } from './formats'
-import { takeHanded, takeRelated } from './handed'
+import { takeHanded, takeItem, takeRelated } from './handed'
 import { answerFamily } from './added'
 import { OfferedDialog } from './Offered'
 import { SendDialog } from './SendDialog'
 import { ShareHead, SharingDialogs, startSharing, useSharing } from './Sharing'
 import { ConfirmHost } from './Confirm'
+import { SameHost } from './Same'
+import { addAsked, type Incoming } from './same'
 import { state as connState } from './hub'
 import { currentLang, t, useLang } from './i18n'
 import { Logo } from './icons'
@@ -54,12 +58,11 @@ import { matcher, NO_QUERY, SearchDialog, TidyDialog, type Query } from './tools
 /** Files dropped or chosen: PDFs each a reference of its own (found by the DOI in it, if there is one), added at once; lists of references
  * read (bibcat's own file with its collections too), one added at once, several to be chosen from first (`importing`) */
 async function addFiles(files: File[], also: Partial<Item>): Promise<{ added: Item[]; importing: Importing | null }> {
-  const added: Item[] = [], lists: { name: string; read: ReturnType<typeof read> }[] = []
+  const pdfs: Incoming[] = [], lists: { name: string; read: ReturnType<typeof read> }[] = []
   for (const file of files) {
     if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
       const a = await keepFile(file)
-      added.push(...addItems([await referenceOfPdf(file)], { ...also, files: [a] }))
-      void sendFiles()
+      pdfs.push({ ...also, csl: await referenceOfPdf(file), files: [a] })
     } else {
       const found = read(await file.text())
       if (!found.items.length) toast.error(t('nothingRead', { name: file.name }))
@@ -72,9 +75,17 @@ async function addFiles(files: File[], also: Partial<Item>): Promise<{ added: It
     collections: lists.flatMap((l, k) => l.read.collections.map((c) => ({ ...c, id: `${k} ${c.id}`, parent: c.parent && `${k} ${c.parent}` }))),
     items: lists.flatMap((l, k) => l.read.items.map((i) => ({ ...i, collections: i.collections.map((c) => `${k} ${c}`) }))),
   }
-  if (importing.items.length === 1 && !importing.collections.length) { added.push(...importChosen(importing, new Set([0]), also)); importing.items = [] }
-  if (added.length) toast.success(t('added', { n: String(added.length) }))
-  return { added, importing: importing.items.length ? importing : null }
+  // (the PDFs, and a list of one: added at once, one already here asked about first; all of it one step)
+  const one = importing.items.length === 1 && !importing.collections.length ? importing.items.splice(0, 1)[0]! : null
+  const done = pdfs.length || one ? await addAsked([...pdfs, ...(one ? [{ ...one, tags: [...new Set([...(also.tags ?? []), ...one.tags])], collections: one.collections.length ? one.collections : also.collections ?? [] }] : [])]) : null
+  if (pdfs.length) void sendFiles()
+  told(done)
+  return { added: done?.added ?? [], importing: importing.items.length ? importing : null }
+}
+/** How many were added, and brought up to date */
+function told(done: { added: Item[]; updated: number } | null) {
+  if (done?.added.length) toast.success(t('added', { n: String(done.added.length) }))
+  if (done?.updated) toast.success(t('sameUpdated', { n: String(done.updated) }))
 }
 /** What's added to a part of the library goes there */
 const alsoFor = (s: Section): Partial<Item> => s.kind === 'collection' ? { collections: [s.id] } : s.kind === 'tag' ? { tags: [s.tag] } : {}
@@ -176,6 +187,8 @@ export function App() {
   const [asking, setAsking] = useState<null | { what: 'add'; to: Section } | { what: 'cite'; ids: string[] } | { what: 'export'; ids: string[]; name: string; drive?: boolean } | { what: 'search' } | { what: 'tidy' } | { what: 'verify' } | { what: 'emptyTrash' } | { what: 'send'; ids: string[] } | { what: 'into'; ids: string[] }>(null)
   const [importing, setImporting] = useState<(Importing & { also: Partial<Item> }) | null>(null)
   // (a phone's: the reference looked at, its details over the list, without it picked; and picking, begun by holding one, or by Select)
+  const askReady = useAskReady()
+  useEffect(() => { if (askReady) servePageToolsOnce(() => libraryStore.get()) }, [askReady])
   const [lookId, setLookId] = useState<string | null>(null), [selectMode, setSelectMode] = useState(false), selecting = compact && (selectMode || picked.size > 0)
   const stopSelecting = () => { setSelectMode(false); setPicked(new Set()) }
   /** One shown: its details, beside the list (picked), or over it on a phone */
@@ -204,8 +217,9 @@ export function App() {
     // (the library first; then followed through the hub (sync.ts), and other apps answered (`add`: Offered.tsx))
     // (a paper handed to show the related works of, not added: as an item of its own that isn't in the library)
     const unrelated = takeRelated((csl) => setRelated({ source: { item: { id: `handed ${Date.now()}`, csl, tags: [], collections: [], files: [], note: '', added: 0, modified: 0 } }, handed: true }))
+    const unitem = takeItem((id) => opening.current(id))
     void load().then(() => { stop = takeHanded(() => {}); answerFamily(); return startSync() }).then(() => { startSharing() })
-    return () => { stop(); unrelated() }
+    return () => { stop(); unrelated(); unitem() }
   }, [])
 
   const order: Sort = { by: sort.split(' ')[0] as Sort['by'], down: sort.endsWith('down') }
@@ -226,6 +240,12 @@ export function App() {
   const title = advanced ? t('advancedSearch') : section.kind === 'all' ? t('all') : section.kind === 'unfiled' ? t('unfiled') : section.kind === 'trash' ? t('trash') : section.kind === 'tag' ? `#${section.tag}` : collection?.name ?? ''
   /** one of one's own, shown: where it is, if it isn't in what's shown */
   const showMine = (id: string) => { if (!shown.some((i) => i.id === id)) { go({ kind: 'all' }); setQuery('') } look(id) }
+  // (one asked for by its address, #item=: where it is, picked, and scrolled to)
+  const [reveal, setReveal] = useState<{ id: string } | null>(null), opening = useRef((_: string) => {})
+  opening.current = (id) => {
+    const trashed = !!libraryStore.get().items.get(id)?.trashed
+    go({ kind: trashed ? 'trash' : 'all' }); setQuery(''); look(id); setReveal({ id })
+  }
   const show = (items: Item[]) => { if (items.length === 1) look(items[0]!.id); else if (!compact) setPicked(new Set(items.map((i) => i.id))) }
   // (where it's been: the mouse's Back and Forward buttons go between them)
   const been = useRef<{ back: Section[]; forth: Section[] }>({ back: [], forth: [] })
@@ -305,7 +325,9 @@ export function App() {
     const toDrive = sharing && stored ? item('exportToDrive', some ? () => setAsking({ what: 'export', ids: [...ids], name: items.length === 1 ? String(items[0]!.csl.title ?? '') || title : title, drive: true }) : undefined, t('exportToDbcat')) : null
     return [
       // (Open in pdfcat only where there's a PDF or a paper to open: else not there at all)
-      [item('open', file && (() => void openFile(file))), ...(inPdfcat ? [item('openPdfcat', inPdfcat)] : []), ...(items.length === 1 ? [{ label: t('related'), icon: Waypoints, run: () => setRelated({ source: { item: items[0]! } }) }] : [])],
+      [item('open', file && (() => void openFile(file))), ...(inPdfcat ? [item('openPdfcat', inPdfcat)] : []), ...(items.length === 1 ? [{ label: t('related'), icon: Waypoints, run: () => setRelated({ source: { item: items[0]! } }) }] : []),
+        // (askcat, where it can answer: the command window, about these)
+        ...(askReady && some ? [{ label: t('askAbout'), icon: AskcatMark, focuses: true, run: () => askAboutItems(items) }] : [])],
       // (a finger carries nothing to a collection at the side: asked for here)
       [item('cite', some ? () => setAsking({ what: 'cite', ids: [...ids] }) : undefined), item('verify', some ? () => act.verify(items, items.length === 1 ? String(items[0]!.csl.title ?? '') : title) : undefined, items.length === 1 ? t('verifyOne') : undefined), ...(compact ? [item('intoCollection', some ? () => setAsking({ what: 'into', ids: [...ids] }) : undefined)] : [])],
       // (to another account's mailbox: connected only; to dbcat: with My files there, under Export)
@@ -483,9 +505,10 @@ export function App() {
         <ItemList
           items={shown} numbers={numbers} folders={folders} onFolder={(id) => go({ kind: 'collection', id })} picked={picked} selecting={selecting} onOpen={look} compact={compact} empty={empty} beside={!compact && !!one} menu={menu} folderMenu={folderMenu}
           online={query.trim().length > 1 && !advanced && !inTrash ? <OnlineSection text={online === query.trim() ? online : null} also={alsoFor(section)} onShow={showMine} onAdded={show} /> : undefined}
-          ordered={!inTrash} onDrop={dropped} onPick={(ids, f) => { setPicked(ids); setFocus(f ?? null) }} sort={order} onSort={(to) => setSort(`${to.by} ${to.down ? 'down' : 'up'}`)}
+          ordered={!inTrash} onDrop={dropped} onPick={(ids, f) => { setPicked(ids); setFocus(f ?? null) }} reveal={reveal} sort={order} onSort={(to) => setSort(`${to.by} ${to.down ? 'down' : 'up'}`)}
         />
         <CheckBar hidden={asking?.what === 'verify'} onOpen={() => setAsking({ what: 'verify' })} />
+        <BibcatCommand library={library} picked={() => itemsOf(compact && one && !picked.size ? [one.id] : picked)} section={advanced ? { kind: 'all' } : section} />
       </main>
       {!compact && (
         <SidePanel id="details" side="right" title={t('details')} glide={{ duration: 0.2, ease: [0.35, 0.1, 0.15, 1] }} width={{ initial: detailsWidth, min: detailsWidth, max: Math.max(detailsWidth, 720) }} open={!!one} text={{ resize: t('resize') }} className="bg-muted">
@@ -518,7 +541,7 @@ export function App() {
       }} />
       <ExportDialog items={asking?.what === 'export' ? asked : null} name={asking?.what === 'export' ? asking.name : title} drive={asking?.what === 'export' && !!asking.drive} onClose={() => setAsking(null)} />
       <SearchDialog open={asking?.what === 'search'} query={advanced ?? NO_QUERY} onClose={() => setAsking(null)} onShow={(q) => { setAsking(null); setPicked(new Set()); setAdvanced(q) }} onExport={(items) => act.export(items, t('advancedSearch'))} />
-      <ImportDialog what={importing} onClose={() => setImporting(null)} onImport={(chosen) => { if (!importing) return; const added = importChosen(importing, chosen, importing.also); setImporting(null); show(added); toast.success(t('added', { n: String(added.length) })) }} />
+      <ImportDialog what={importing} onClose={() => setImporting(null)} onImport={(chosen) => { if (!importing) return; const what = importing; setImporting(null); void importChosen(what, chosen, what.also).then((done) => { if (done) { show(done.added); told(done) } }) }} />
       <Confirm open={asking?.what === 'emptyTrash'} title={t('emptyTrashTitle', { n: String(inSection.length) })} text={t('emptyTrashText')} action={t('emptyTrash')} onYes={() => erase(inSection.map((i) => i.id))} onClose={() => setAsking(null)} />
       <TidyDialog open={asking?.what === 'tidy'} onClose={() => setAsking(null)} />
       <OfferedDialog />
@@ -527,6 +550,7 @@ export function App() {
         onNew={(ids) => { const made = addCollection(t('collectionUntitled'), null); changeItems(ids, (i) => ({ collections: [...i.collections, made.id] })); setLookId(null); go({ kind: 'collection', id: made.id }); setRenaming(true) }} />
       <SharingDialogs />
       <ConfirmHost />
+      <SameHost />
       <DriveHost files={driveFiles} lang={currentLang()} />
       <VerifyDialog open={asking?.what === 'verify'} onClose={() => { setAsking(null); forgetCheck() }} onShow={(id) => { if (!inSection.some((i) => i.id === id)) go({ kind: 'all' }); look(id) }} />
       <Toaster />

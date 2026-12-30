@@ -20,7 +20,8 @@ import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type R
 import { toast } from 'sonner'
 import { AddToDialog, type Where } from './AddTo'
 import { currentLang, t } from './i18n'
-import { addFound, authorsOf, lastStep, libraryStore, undo, useLibrary, yearOf, type Csl, type Item } from './library'
+import { addAsked } from './same'
+import { authorsOf, lastStep, libraryStore, undo, useLibrary, yearOf, type Csl, type Item } from './library'
 import { useKept } from './kept'
 import { Picture } from './Lineage'
 import { cslOf } from './online'
@@ -96,18 +97,20 @@ function Window({ first, escape, also, onShow }: { first: Drawn; /** Escape: a s
   const see = (v: View) => { if (v !== 'list') setDrew(true); setView(v) }
 
   async function put(where: Where) {
-    const works = adding!, there = works.flatMap((w) => own(w) ?? []), made: (Csl | undefined)[] = [], queue = [...works.filter((w) => !own(w)).entries()]
+    // (each looked up, those there already too, to show what differs: then those there merged, put over or kept, as the person chooses)
+    const works = adding!, made: (Csl | undefined)[] = [], queue = [...works.entries()]
     await Promise.all(Array.from({ length: 4 }, async () => { for (let next = queue.shift(); next; next = queue.shift()) made[next[0]] = await referenceOf(next[1]) }))
-    // (one there after all, under its registered DOI, or the same as another of these: not made twice)
-    const at = new Map([...libraryStore.get().items.values()].flatMap((i) => (!i.trashed && i.csl.DOI ? [[i.csl.DOI.toLowerCase(), i.id] as const] : []))), filed = new Set(there.map((i) => i.id)), fresh: Csl[] = []
-    for (const c of made) { if (!c) continue; const id = c.DOI && at.get(c.DOI.toLowerCase()); if (id) { if (id !== 'new') filed.add(id) } else { fresh.push(c); if (c.DOI) at.set(c.DOI.toLowerCase(), 'new') } }
-    const items = addFound(fresh, [...filed], where.collections, where.made), all = [...items.map((i) => i.id), ...(where.collections.length ? filed : [])], step = lastStep()
+    const list = works.flatMap((w, k) => { const csl = made[k] ?? own(w)?.csl; return csl ? [{ csl, collections: where.collections }] : [] })
+    const got = await addAsked(list, where.made)
+    if (!got) return
+    const items = got.added, filed = new Set(got.there), fresh = items, all = [...items.map((i) => i.id), ...(where.collections.length ? filed : [])], step = lastStep()
     const name = where.collections[0] && libraryStore.get().collections.get(where.collections[0])?.name
     toast.success(!fresh.length && name ? t('toFiled', { n: String(filed.size), name }) : t('toAdded', { n: String(fresh.length) }), {
       duration: 8000, action: { label: t('toShow'), onClick: () => onShow(all.filter((id) => libraryStore.get().items.has(id))) },
       // (undone only while it's the last thing done)
       cancel: { label: t('undo'), onClick: () => { if (lastStep() === step) undo() } },
     })
+    if (got.updated) toast.success(t('sameUpdated', { n: String(got.updated) }))
     setAdding(null)
   }
   const source = 'source' in now.of ? now.of.source : null, handed = 'source' in now.of && !!now.of.handed && source && 'item' in source ? source : null

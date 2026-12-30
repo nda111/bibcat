@@ -152,7 +152,8 @@ export const setGuard = (g: typeof guard) => { guard = g }
 
 // ---- what's been done here, to be undone (Ctrl+Z) and done again (Ctrl+Shift+Z): each step, how it all was before and after.
 // Changes to one reference close together (a field being written) are one step.
-type Step = { before: Change[]; after: Change[]; at: number; one: string | null }
+// (a step the server made, as askcat organizing the library: `server` its id, undone and redone there, all of it at once)
+type Step = { before: Change[]; after: Change[]; at: number; one: string | null; server?: string }
 const undos: Step[] = [], redos: Step[] = [], MOST = 200
 let steps = { undo: 0, redo: 0 }
 const toldSteps = new Set<() => void>()
@@ -181,7 +182,8 @@ export function undo() {
   const step = undos.pop()
   if (!step) return false
   redos.push(step)
-  apply(step.before, 'history')
+  if (step.server) onServer(step.server, 'undo')
+  else apply(step.before, 'history')
   stepsChanged()
   return true
 }
@@ -189,9 +191,27 @@ export function redo() {
   const step = redos.pop()
   if (!step) return false
   undos.push(step)
-  apply(step.after, 'history')
+  if (step.server) onServer(step.server, 'redo')
+  else apply(step.after, 'history')
   stepsChanged()
   return true
+}
+// ---- the server's steps (corecat 1.12): told by its bus ('step'), undone and redone by its routes (sync.ts gives how: `setServerSteps`).
+// What they changed comes back as any change from elsewhere does
+let runServer: ((id: string, direction: 'undo' | 'redo') => Promise<boolean>) | null = null
+export const setServerSteps = (run: typeof runServer) => { runServer = run }
+function onServer(id: string, direction: 'undo' | 'redo') {
+  // (not done there: put back where it was)
+  void (runServer?.(id, direction) ?? Promise.resolve(false)).then((ok) => { if (!ok) serverStep(id, direction === 'undo' ? 'done' : 'undone') })
+}
+/** A server's step as it is now (made, or undone or redone elsewhere: askcat's box, another tab): on this page's Undo as one entry */
+export function serverStep(id: string, state: 'done' | 'undone') {
+  const u = undos.findIndex((s) => s.server === id), r = redos.findIndex((s) => s.server === id)
+  if (state === 'done') {
+    if (r >= 0) undos.push(...redos.splice(r, 1))
+    else if (u < 0) { undos.push({ before: [], after: [], at: Date.now(), one: null, server: id }); if (undos.length > MOST) undos.shift(); redos.length = 0 }
+  } else if (u >= 0) redos.push(...undos.splice(u, 1))
+  stepsChanged()
 }
 
 /** Changes, made here (`from` unset: a step to be undone; 'history': one undone or done again; 'final': one that can't be, as what's

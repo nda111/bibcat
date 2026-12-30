@@ -37,7 +37,7 @@ with app() as a:
 
     # tidying up: the same DOI is sure; a title a little apart (same author and year) only suspected, left unchecked
     a.add('10.1109/CVPR.2016.90'); expect(items).to_have_count(4); expect(dialog).to_have_count(0); a.add('10.1109/CVPR.2016.90'); expect(items).to_have_count(5)
-    a.take([{'name': 'near.bib', 'mimeType': 'text/plain', 'buffer': b'@book{x, title={Deep learning.}, author={Goodfellow, Ian and Bengio, Yoshua}, year={2016}, publisher={MIT}}'}])
+    a.take([{'name': 'near.bib', 'mimeType': 'text/plain', 'buffer': b'@book{x, title={Deep learning.}, author={Goodfellow, Ian and Bengio, Yoshua}, year={2016}, publisher={MIT}}'}]); a.apart()
     a.take([{'name': 'nearer.bib', 'mimeType': 'text/plain', 'buffer': b'@book{y, title={Deep Learnig}, author={Goodfellow, I.}, year={2016}}'}])
     page.locator('[data-tools]').get_by_role('button', name='서지 정리').click(); groups = dialog.locator('[data-group]'); expect(groups).to_have_count(2); a.shot('order-tidy')
     sure, guess = groups.filter(has=page.locator('[data-reason=doi]')), groups.filter(has=page.locator('[data-reason=similar]'))
