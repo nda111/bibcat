@@ -31,7 +31,7 @@ lib = lambda: tools.library_of(core, me['id'])
 
 specs = {s.name: s.kind for s in core.tools.list(me, apps=['bibcat'])}
 assert specs == {'find': 'read', 'get': 'read', 'add': 'change', 'collections': 'read', 'list': 'read', 'fulltext': 'read', 'notes': 'read', 'export': 'read',
-                 'related': 'read', 'duplicates': 'read', 'update': 'change', 'file': 'change', 'tag': 'change', 'untag': 'change', 'note': 'change',
+                 'related': 'read', 'duplicates': 'read', 'update': 'change', 'file': 'change', 'tag': 'light', 'untag': 'light', 'note': 'light',
                  'make_collection': 'change', 'trash': 'change', 'restore': 'change', 'rename_collection': 'change', 'move_collection': 'change', 'merge_collection': 'change', 'remove_collection': 'change', 'outline': 'read', 'organize': 'change', 'undo': 'change', 'share_collection': 'lasting', 'send': 'lasting', 'edit': 'change', 'fill': 'change', 'merge': 'change', 'retag': 'change', 'erase': 'lasting', 'detach': 'change', 'verify': 'read', 'correct': 'change', 'search_online': 'read', 'share_people': 'read', 'share_role': 'change', 'share_people_change': 'lasting', 'mailbox': 'read', 'answer_invite': 'lasting', 'attach': 'change', 'find_pdf': 'change', 'cite': 'read'}, specs
 
 pdf = b'%PDF-1.7 whiskers'; h = hashlib.sha256(pdf).hexdigest(); boss.put(f'/api/bibcat/files/{h}', content=pdf).raise_for_status()

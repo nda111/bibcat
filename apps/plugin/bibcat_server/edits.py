@@ -584,13 +584,13 @@ TAG_PARAMS = {'ids': {'type': 'array', 'items': {'type': 'string'}, 'description
               'tags': {'type': 'array', 'items': {'type': 'string'}, 'description': 'The tags'}}
 
 
-@app.tool('tag', 'Tag references of the bibcat library; gives those changed. (태그 달기)', params=TAG_PARAMS, kind='change', touches=TOUCHES, card=_tag_card(False), step=True, label={'en': 'Add tags', 'ko': '태그 달기'})
+@app.tool('tag', 'Tag references of the bibcat library; gives those changed. (태그 달기)', params=TAG_PARAMS, kind='light', touches=TOUCHES, card=_tag_card(False), step=True, label={'en': 'Add tags', 'ko': '태그 달기'})
 @stepped({'en': 'Tag references', 'ko': '태그 달기'})
 def tag(call):
     return _tagged(call, False)
 
 
-@app.tool('untag', 'Take tags off references of the bibcat library; gives those changed. (태그 떼기)', params=TAG_PARAMS, kind='change', touches=TOUCHES, card=_tag_card(True), step=True, label={'en': 'Remove tags', 'ko': '태그 떼기'})
+@app.tool('untag', 'Take tags off references of the bibcat library; gives those changed. (태그 떼기)', params=TAG_PARAMS, kind='light', touches=TOUCHES, card=_tag_card(True), step=True, label={'en': 'Remove tags', 'ko': '태그 떼기'})
 @stepped({'en': 'Take tags off', 'ko': '태그 떼기'})
 def untag(call):
     return _tagged(call, True)
@@ -800,7 +800,7 @@ def _note_card(user, args, lang) -> str:
           params={'id': {'type': 'string', 'description': "The reference's id"},
                   'text': {'type': 'string', 'description': 'The text to add (or, with old, what old becomes; empty to take old away)'},
                   'old': {'type': 'string', 'description': 'Text now in the note to replace, once'}},
-          optional=('old',), kind='change', touches=TOUCHES, card=_note_card, step=True, label={'en': 'Edit a note', 'ko': '노트 쓰기'})
+          optional=('old',), kind='light', touches=TOUCHES, card=_note_card, step=True, label={'en': 'Edit a note', 'ko': '노트 쓰기'})
 @stepped({'en': 'Edit a note', 'ko': '노트 고치기'})
 def note(call):
     i, _, after = note_plan(call.user, call.args)
