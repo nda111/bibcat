@@ -97,7 +97,7 @@ function pathOf(library: Library, id: string): string {
 export function scopesOf(library: Library, picked: Item[], section: Section): ScopeItem[] {
   const out: ScopeItem[] = []
   if (picked.length) {
-    out.push({ id: 'picked', of: 'picked', label: picked.length === 1 ? t('askScopeOne') : t('askScopePicked', { n: String(picked.length) }),
+    out.push({ id: 'picked', of: 'picked', needs: ['items'], label: picked.length === 1 ? t('askScopeOne') : t('askScopePicked', { n: String(picked.length) }),
       items: picked.slice(0, 8).map((i) => ({ id: i.id, label: String(i.csl.title || t('untitled')) })), more: Math.max(0, picked.length - 8), context: partsOf(picked) })
   }
   if (section.kind === 'collection' && library.collections.has(section.id)) {
