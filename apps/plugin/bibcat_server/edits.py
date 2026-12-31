@@ -182,7 +182,7 @@ def _update_card(user, args, lang) -> str:
                   'field': {'type': 'string', 'enum': FIELDS, 'description': 'The field: year is like 2016 or 2016-06-27; author and editor are "Family, Given; Family, Given"'},
                   'value': {'type': 'string', 'description': 'The new value (or, with old, what old becomes)'},
                   'old': {'type': 'string', 'description': 'Text now in the field to replace with value, once (a text field only)'}},
-          optional=('old',), kind='change', touches=TOUCHES, card=_update_card, step=True)
+          optional=('old',), kind='change', touches=TOUCHES, card=_update_card, step=True, label={'en': 'Change a field', 'ko': '항목 고치기'})
 @stepped({'en': 'Change a reference', 'ko': '참고문헌 고치기'})
 def update(call):
     i, csl, before, after = update_plan(call.user, call.args)
@@ -282,7 +282,7 @@ def _edit_card(user, args, lang):
           "Gives each field as it was and as it is. (여러 개 고치기, 한꺼번에 고치기)",
           params={'changes': {'type': 'array', 'items': {'type': 'string'}, 'description': f'The changes, one a line, at most {EDIT_MOST}: "id | field | value", '
                               'field one of: ' + ', '.join(FIELDS) + '; year is like 2016 or 2016-06-27; author and editor are "Family, Given; Family, Given"'}},
-          kind='change', touches=TOUCHES, card=_edit_card, limit=120, step=True)
+          kind='change', touches=TOUCHES, card=_edit_card, limit=120, step=True, label={'en': 'Change references', 'ko': '참고문헌 고치기'})
 @stepped({'en': 'Change references', 'ko': '참고문헌 고치기'})
 def edit(call):
     plan = edit_plan(call.user, call.args)
@@ -383,7 +383,7 @@ def _fill_card(user, args, lang):
           params={'ids': {'type': 'array', 'items': {'type': 'string'}, 'description': f"The references' ids, as bibcat_find gives them (the start of one, or a title as it is, does too) (at most {FILL_MOST})"},
                   'from': {'type': 'string', 'description': 'A DOI or arXiv number to fill from (with one id only)'},
                   'overwrite': {'type': 'boolean', 'description': 'Tick the fields that differ too, not only the empty ones'}},
-          optional=('from', 'overwrite'), kind='change', touches=TOUCHES, card=_fill_card, limit=30, step=True)
+          optional=('from', 'overwrite'), kind='change', touches=TOUCHES, card=_fill_card, limit=30, step=True, label={'en': 'Fill in from DOI', 'ko': 'DOI로 채우기'})
 @stepped({'en': 'Fill references', 'ko': '참고문헌 채우기'})
 def fill(call):
     rows, left = fill_plan(call.user, call.args)
@@ -470,7 +470,7 @@ def _merge_card(user, args, lang):
           "Shown as one card, a box for each going; done as one step. Read the groups with bibcat_duplicates first; keep the one with the most "
           "(its DOI, venue, PDF). (중복 합치기)",
           params={'groups': {'type': 'array', 'items': {'type': 'string'}, 'description': 'One group a line: "keep: id, id" (the id kept, then those merged into it)'}},
-          kind='change', touches=TOUCHES, card=_merge_card, limit=60, step=True)
+          kind='change', touches=TOUCHES, card=_merge_card, limit=60, step=True, label={'en': 'Merge duplicates', 'ko': '중복 합치기'})
 @stepped({'en': 'Merge references there twice', 'ko': '중복 참고문헌 합치기'})
 def merge(call):
     groups, ms = merge_plan(call.user, call.args), _ms()
@@ -520,7 +520,7 @@ def _file_card(user, args, lang):
           params={'ids': {'type': 'array', 'items': {'type': 'string'}, 'description': f"The references' ids, as bibcat_find gives them (the start of one, or a title as it is, does too) (at most {LIST_MOST})"},
                   'collection': {'type': 'string', 'description': "The collection's name, path (\"A/B\") or id; with out and no collection: out of every one (unfiled)"},
                   'out': {'type': 'boolean', 'description': 'Take them out of it instead'}},
-          optional=('out', 'collection'), kind='change', touches=TOUCHES, card=_file_card, step=True)
+          optional=('out', 'collection'), kind='change', touches=TOUCHES, card=_file_card, step=True, label={'en': 'Put in a collection', 'ko': '컬렉션에 넣기'})
 @stepped({'en': 'File into or out of a collection', 'ko': '컬렉션에 넣기·빼기'})
 def file(call):
     _, c, out, todo = _file_plan(call.user, call.args)
@@ -584,13 +584,13 @@ TAG_PARAMS = {'ids': {'type': 'array', 'items': {'type': 'string'}, 'description
               'tags': {'type': 'array', 'items': {'type': 'string'}, 'description': 'The tags'}}
 
 
-@app.tool('tag', 'Tag references of the bibcat library; gives those changed. (태그 달기)', params=TAG_PARAMS, kind='change', touches=TOUCHES, card=_tag_card(False), step=True)
+@app.tool('tag', 'Tag references of the bibcat library; gives those changed. (태그 달기)', params=TAG_PARAMS, kind='change', touches=TOUCHES, card=_tag_card(False), step=True, label={'en': 'Add tags', 'ko': '태그 달기'})
 @stepped({'en': 'Tag references', 'ko': '태그 달기'})
 def tag(call):
     return _tagged(call, False)
 
 
-@app.tool('untag', 'Take tags off references of the bibcat library; gives those changed. (태그 떼기)', params=TAG_PARAMS, kind='change', touches=TOUCHES, card=_tag_card(True), step=True)
+@app.tool('untag', 'Take tags off references of the bibcat library; gives those changed. (태그 떼기)', params=TAG_PARAMS, kind='change', touches=TOUCHES, card=_tag_card(True), step=True, label={'en': 'Remove tags', 'ko': '태그 떼기'})
 @stepped({'en': 'Take tags off', 'ko': '태그 떼기'})
 def untag(call):
     return _tagged(call, True)
@@ -621,7 +621,7 @@ def _retag_card(user, args, lang):
 
 @app.tool('retag', 'Rename a tag on every reference of the bibcat library that has it, or delete it (no to: taken off them all), as the sidebar does; one step. (태그 이름 바꾸기, 태그 지우기)',
           params={'tag': {'type': 'string', 'description': 'The tag'}, 'to': {'type': 'string', 'description': 'Its new name; not said: the tag is deleted'}},
-          optional=('to',), kind='change', touches=TOUCHES, card=_retag_card, step=True)
+          optional=('to',), kind='change', touches=TOUCHES, card=_retag_card, step=True, label={'en': 'Rename a tag', 'ko': '태그 이름 바꾸기'})
 @stepped({'en': 'Rename or delete a tag', 'ko': '태그 바꾸기·지우기'})
 def retag(call):
     name, to, items = _retag_plan(call.user, call.args)
@@ -657,7 +657,7 @@ def _erase_card(user, args, lang):
 @app.tool('erase', "Erase references in the bibcat library's trash for good, or empty the whole trash (all_trash): they can't be restored. Their PDF files stay in the person's files. (완전히 지우기, 휴지통 비우기)",
           params={'ids': {'type': 'array', 'items': {'type': 'string'}, 'description': f"Ids of references in the trash (at most {LIST_MOST})"},
                   'all_trash': {'type': 'boolean', 'description': 'Empty the whole trash'}},
-          optional=('ids', 'all_trash'), kind='lasting', touches=TOUCHES, card=_erase_card)
+          optional=('ids', 'all_trash'), kind='lasting', touches=TOUCHES, card=_erase_card, label={'en': 'Erase for good', 'ko': '완전히 지우기'})
 def erase(call):
     todo = _picked(call, _erase_plan(call.user, call.args))
     for i in todo:
@@ -689,7 +689,7 @@ def _detach_card(user, args, lang):
 
 @app.tool('detach', "Detach a PDF (or every file, if none is named) from a reference of the bibcat library; the file itself stays in the person's files. (첨부 떼기)",
           params={'id': {'type': 'string', 'description': "The reference's id"}, 'file': {'type': 'string', 'description': "The file's name, as bibcat_get gives it; not said: all its files"}},
-          optional=('file',), kind='change', touches=TOUCHES, card=_detach_card, step=True)
+          optional=('file',), kind='change', touches=TOUCHES, card=_detach_card, step=True, label={'en': 'Detach a file', 'ko': '첨부 떼기'})
 @stepped({'en': 'Detach a file', 'ko': '첨부 떼기'})
 def detach(call):
     i, gone = _detach_plan(call.user, call.args)
@@ -748,7 +748,7 @@ def _attach_card(user, args, lang):
 @app.tool('attach', "Attach a file of the person's (a PDF in their files: by its id, as an attached file part has it, or by its name) to a reference "
           "of the bibcat library, as \"Attach from My files\" does; one step. (첨부)",
           params={'id': {'type': 'string', 'description': "The reference's id"}, 'file': {'type': 'string', 'description': "The file's id, or its name in the person's files"}},
-          kind='change', touches=TOUCHES, card=_attach_card, step=True)
+          kind='change', touches=TOUCHES, card=_attach_card, step=True, label={'en': 'Attach a file', 'ko': '파일 첨부'})
 @stepped({'en': 'Attach a file', 'ko': '파일 첨부'})
 def attach(call):
     i, n, o = _attach_plan(call)
@@ -800,7 +800,7 @@ def _note_card(user, args, lang) -> str:
           params={'id': {'type': 'string', 'description': "The reference's id"},
                   'text': {'type': 'string', 'description': 'The text to add (or, with old, what old becomes; empty to take old away)'},
                   'old': {'type': 'string', 'description': 'Text now in the note to replace, once'}},
-          optional=('old',), kind='change', touches=TOUCHES, card=_note_card, step=True)
+          optional=('old',), kind='change', touches=TOUCHES, card=_note_card, step=True, label={'en': 'Edit a note', 'ko': '노트 쓰기'})
 @stepped({'en': 'Edit a note', 'ko': '노트 고치기'})
 def note(call):
     i, _, after = note_plan(call.user, call.args)
@@ -841,7 +841,7 @@ def _make_card(user, args, lang):
           params={'name': {'type': 'string', 'description': 'Its name'},
                   'inside': {'type': 'string', 'description': "The collection to make it in (name, path or id); at the top if not said"},
                   'ids': {'type': 'array', 'items': {'type': 'string'}, 'description': f'References to put in it: their ids (or the start of one, or their titles), at most {LIST_MOST}'}},
-          optional=('inside', 'ids'), kind='change', touches=TOUCHES, card=_make_card, step=True)
+          optional=('inside', 'ids'), kind='change', touches=TOUCHES, card=_make_card, step=True, label={'en': 'Make a collection', 'ko': '컬렉션 만들기'})
 @stepped({'en': 'Make a collection', 'ko': '컬렉션 만들기'})
 def make_collection(call):
     name, up, items = _make_plan(call.user, call.args)
@@ -878,7 +878,7 @@ IDS = {'ids': {'type': 'array', 'items': {'type': 'string'}, 'description': f"Th
 
 
 @app.tool('trash', 'Move references of the bibcat library to its trash (they can be restored); gives those moved. (휴지통, 지우기)', params=IDS, kind='change',
-          touches=TOUCHES, card=_trash_card(False), step=True)
+          touches=TOUCHES, card=_trash_card(False), step=True, label={'en': 'Move to the trash', 'ko': '휴지통으로 옮기기'})
 @stepped({'en': 'Move to the trash', 'ko': '휴지통으로 옮기기'})
 def trash(call):
     todo, now = _picked(call, _trash_plan(call.user, call.args, False)), _ms()
@@ -888,7 +888,7 @@ def trash(call):
 
 
 @app.tool('restore', "Restore references from the bibcat library's trash; gives those restored. (되살리기)", params=IDS, kind='change', touches=TOUCHES,
-          card=_trash_card(True), step=True)
+          card=_trash_card(True), step=True, label={'en': 'Restore from the trash', 'ko': '휴지통에서 되살리기'})
 @stepped({'en': 'Restore from the trash', 'ko': '휴지통에서 되살리기'})
 def restore(call):
     todo, now = _picked(call, _trash_plan(call.user, call.args, True)), _ms()

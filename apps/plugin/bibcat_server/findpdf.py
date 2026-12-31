@@ -250,7 +250,7 @@ def _card(user, args, lang) -> str:
           "Anthology, PMLR, NeurIPS, others OpenAlex knows), else arXiv's (said). Put in the person's files, AppData/bibcat/PDFs; one step. Says where "
           "it came from, or where one can be read if it can't be fetched. (PDF 찾기)",
           params={'id': {'type': 'string', 'description': "The reference's id"}, 'again': {'type': 'boolean', 'description': 'Look even though it has a PDF already'}},
-          optional=('again',), kind='change', touches=TOUCHES, card=_card, limit=120, step=True)
+          optional=('again',), kind='change', touches=TOUCHES, card=_card, limit=120, step=True, label={'en': 'Find PDF', 'ko': 'PDF 찾기'})
 @stepped({'en': 'Find a PDF', 'ko': 'PDF 찾기'})
 def find_pdf(call):
     i = _plan(call)

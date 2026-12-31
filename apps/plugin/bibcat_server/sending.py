@@ -117,7 +117,7 @@ def _share_card(user, args, lang) -> str:
           params={'collection': {'type': 'string', 'description': "The collection's name, path (\"A/B\") or id"},
                   'people': {'type': 'array', 'items': {'type': 'string'}, 'description': f'Usernames to ask in (at most {PEOPLE_MOST})'},
                   'role': {'type': 'string', 'enum': ROLES, 'description': 'What they may do: viewer (if not said), editor or manager'}},
-          optional=('people', 'role'), kind='lasting', touches=TOUCHES, card=_share_card)
+          optional=('people', 'role'), kind='lasting', touches=TOUCHES, card=_share_card, label={'en': 'Share a collection', 'ko': '컬렉션 공유'})
 def share_collection(call):
     p = share_plan(call.user, call.args)
     core, uid, c = call.core, call.user['id'], p['collection']
@@ -181,7 +181,7 @@ def _send_card(user, args, lang) -> str:
           params={'ids': {'type': 'array', 'items': {'type': 'string'}, 'description': f"The references' ids, as bibcat_find gives them (the start of one, or a title as it is, does too) (at most {SEND_MOST})"},
                   'to': {'type': 'string', 'description': "The account's username"},
                   'note': {'type': 'string', 'description': 'A short note with them'}},
-          optional=('note',), kind='lasting', touches=TOUCHES, card=_send_card)
+          optional=('note',), kind='lasting', touches=TOUCHES, card=_send_card, label={'en': 'Send references', 'ko': '참고문헌 보내기'})
 def send(call):
     items, to, note = send_plan(call.user, call.args)
     try:
@@ -217,7 +217,7 @@ def _people_of(sid, uid) -> tuple[list[dict], list[dict]]:
 
 
 @app.tool('share_people', "Who is in a shared collection of the bibcat library and as what (owner, manager, editor, viewer), and who is invited and hasn't answered yet. (공유 참여자)",
-          params={'collection': {'type': 'string', 'description': "The shared collection's name, path or id"}}, kind='read', touches=TOUCHES)
+          params={'collection': {'type': 'string', 'description': "The shared collection's name, path or id"}}, kind='read', touches=TOUCHES, label={'en': 'See who shares', 'ko': '공유 참여자 보기'})
 def share_people(call):
     _, c, sid, s = _share_of(call.user, call.args.get('collection'))
     members, invites = _people_of(sid, call.user['id'])
@@ -259,7 +259,7 @@ def _role_card(user, args, lang) -> str:
           params={'collection': {'type': 'string', 'description': "The shared collection's name, path or id"},
                   'person': {'type': 'string', 'description': 'Their username'},
                   'role': {'type': 'string', 'enum': [*ROLES, 'owner'], 'description': 'What they may do now'}},
-          kind='change', touches=TOUCHES, card=_role_card, step=True)
+          kind='change', touches=TOUCHES, card=_role_card, step=True, label={'en': "Change someone's role", 'ko': '공유 권한 바꾸기'})
 def share_role(call):
     c, sid, m, role = _role_plan(call.user, call.args)
     by = str(call.by or '').strip()
@@ -324,7 +324,7 @@ def _people_card(user, args, lang) -> str:
           params={'collection': {'type': 'string', 'description': "The shared collection's name, path or id"},
                   'do': {'type': 'string', 'enum': list(SHARE_DO), 'description': 'remove (someone, the owner only), leave (yourself), cancel_invite (the owner), end (the owner: everyone else let go)'},
                   'person': {'type': 'string', 'description': 'Their username (for remove and cancel_invite)'}},
-          optional=('person',), kind='lasting', touches=TOUCHES, card=_people_card)
+          optional=('person',), kind='lasting', touches=TOUCHES, card=_people_card, label={'en': 'Change who shares', 'ko': '공유 참여자 바꾸기'})
 def share_people_change(call):
     lib, c, sid, who, do = _people_plan(call.user, call.args)
     core, uid = call.core, call.user['id']
@@ -347,7 +347,7 @@ def share_people_change(call):
 # ---------- the mailbox: references sent, invites to shared collections ----------
 @app.tool('mailbox', "Read the bibcat mailbox: references others sent (their details, to add with bibcat_add's text as CSL-JSON), and invites to "
           "shared collections (answer with bibcat_answer_invite). Newest first. (우편함)",
-          params={'limit': {'type': 'integer', 'description': 'How many at most (20 if not said, 100 at most)'}}, optional=('limit',), kind='read', touches=TOUCHES)
+          params={'limit': {'type': 'integer', 'description': 'How many at most (20 if not said, 100 at most)'}}, optional=('limit',), kind='read', touches=TOUCHES, label={'en': 'Read the mailbox', 'ko': '우편함 보기'})
 def mailbox(call):
     out = []
     for m in call.core.mail_read(call.user['id'], 'bibcat')[:min(100, max(1, int(call.args.get('limit') or 20)))]:
@@ -384,7 +384,7 @@ def _invite_card(user, args, lang) -> str:
 
 @app.tool('answer_invite', "Accept or decline an invite to a shared collection in the bibcat mailbox; accepted, it comes into the library. (초대 수락, 거절)",
           params={'id': {'type': 'integer', 'description': "The invite's id (bibcat_mailbox gives it)"}, 'accept': {'type': 'boolean', 'description': 'true: accept; false: decline'}},
-          kind='lasting', touches=TOUCHES, card=_invite_card)
+          kind='lasting', touches=TOUCHES, card=_invite_card, label={'en': 'Answer an invite', 'ko': '초대에 답하기'})
 def answer_invite(call):
     r, accept = _invite_plan(call.user, call.args)
     try:

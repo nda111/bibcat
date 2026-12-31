@@ -41,7 +41,7 @@ def _found(f: dict | None) -> dict | None:
           "(not found where asked; that doesn't mean there's none) or unsure (no answer, or a kind seldom there). Gives what was found; "
           "bibcat_correct puts them right from it. Nothing is changed. (서지 확인, 검증)",
           params={'ids': {'type': 'array', 'items': {'type': 'string'}, 'description': f"The references' ids, as bibcat_find gives them (the start of one, or a title as it is, does too) (at most {CHECK_MOST}; bibcat_find or bibcat_list gives them)"}},
-          kind='read', touches=TOUCHES, limit=30)
+          kind='read', touches=TOUCHES, limit=30, label={'en': 'Check references', 'ko': '서지 확인'})
 def verify(call):
     lib = library_all(call.core, call.user['id'])
     out = []
@@ -119,7 +119,7 @@ def _correct_card(user, args, lang):
           "checked again, and what differs from the record found (title, authors, date, venue, pages, DOI, …) shown as one card, a box for each "
           "field; done as one step, the check kept with those put right in full. Check first with bibcat_verify. (찾은 정보로 고치기)",
           params={'ids': {'type': 'array', 'items': {'type': 'string'}, 'description': f"The references' ids, as bibcat_find gives them (the start of one, or a title as it is, does too) (at most {CHECK_MOST})"}},
-          kind='change', touches=TOUCHES, card=_correct_card, limit=60, step=True)
+          kind='change', touches=TOUCHES, card=_correct_card, limit=60, step=True, label={'en': 'Correct references as found', 'ko': '찾은 대로 서지 고치기'})
 @stepped({'en': 'Put references right from what was found', 'ko': '찾은 정보로 고치기'})
 def correct(call):
     rows, left = correct_plan(call.user, call.args)
@@ -153,7 +153,7 @@ def correct(call):
           "the best first; each with its title, authors, year, venue, DOI or address, and in_library (the id) if the library has it already. "
           "Add one with bibcat_add (its DOI or arXiv number). (온라인 검색)",
           params={'words': {'type': 'string', 'description': 'What to look for: a title, or some of its words and an author'}},
-          kind='read', touches=TOUCHES, limit=30)
+          kind='read', touches=TOUCHES, limit=30, label={'en': 'Search for works online', 'ko': '온라인에서 논문 찾기'})
 def search_online(call):
     words = str(call.args.get('words') or '').strip()
     if len(words) < 2:

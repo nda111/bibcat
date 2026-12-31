@@ -185,7 +185,7 @@ def _kept(i, a) -> bool:
                   'collection': {'type': 'string', 'description': "Look only in this collection (its name), and those inside it"},
                   'in': {'type': 'string', 'enum': ['any', 'title'], 'description': 'title: look in titles only (papers about the topic); any (if not said): titles, details and abstracts'},
                   'tag': {'type': 'string', 'description': 'Only those with this tag'}, **FILTERS},
-          optional=('collection', 'in', 'tag', *FILTERS), kind='read', touches=TOUCHES)
+          optional=('collection', 'in', 'tag', *FILTERS), kind='read', touches=TOUCHES, label={'en': 'Find references', 'ko': '참고문헌 찾기'})
 def find(call):
     lib = _library(call)
     words = _query(call.args.get('words'))
@@ -274,7 +274,7 @@ def _readable(call, i) -> list[File]:
 
 
 @app.tool('get', 'Get one reference of the bibcat library in full, as CSL-JSON, with its collections, tags, note and its PDF for you to read. (자세히 보기)',
-          params={'id': {'type': 'string', 'description': "The reference's id, as find gives it"}}, kind='read', touches=TOUCHES)
+          params={'id': {'type': 'string', 'description': "The reference's id, as find gives it"}}, kind='read', touches=TOUCHES, label={'en': 'Read a reference', 'ko': '참고문헌 보기'})
 def get(call):
     lib = _library(call)
     i = _item(lib, call.args.get('id'))
@@ -691,7 +691,7 @@ def _how(v) -> str:
                   'file': {'type': 'string', 'description': "Or a .bib, .ris or .json file of the person's to import: its id (an attached file part's) or its name in their files"},
                   'collection': {'type': 'string', 'description': "An existing collection's name to put them in"},
                   'already': {'type': 'string', 'description': 'For those in the library already: merge (fill in what it lacks; the default), overwrite (the new details over it), keep (as it is) or apart (added as one of its own, another edition). The person may choose otherwise on the card'}},
-          optional=('ids', 'text', 'file', 'collection', 'already'), kind='change', touches=TOUCHES, card=_card, limit=60, step=True)
+          optional=('ids', 'text', 'file', 'collection', 'already'), kind='change', touches=TOUCHES, card=_card, limit=60, step=True, label={'en': 'Add references', 'ko': '참고문헌 추가'})
 @stepped({'en': 'Add references', 'ko': '참고문헌 추가'})
 def add(call):
     p = plan(call.user, call.args)
@@ -769,7 +769,7 @@ def _collection_named(lib, name) -> dict:
 
 
 @app.tool('collections', "List the bibcat library's collections as a tree: each one's id, name, path and how many references are in it (itself, and with those inside it). Ids are for other bibcat tools: never show them to the person. (컬렉션 목록)",
-          params={}, kind='read', touches=TOUCHES)
+          params={}, kind='read', touches=TOUCHES, label={'en': 'List collections', 'ko': '컬렉션 목록'})
 def collections(call):
     lib = _library(call)
     cs, items = _own_collections(lib), _live_items(lib)
@@ -795,7 +795,7 @@ def collections(call):
                   'unfiled': {'type': 'boolean', 'description': 'Only those in no collection'}, **FILTERS,
                   'offset': {'type': 'integer', 'description': 'How many to skip (from 0)'},
                   'limit': {'type': 'integer', 'description': f'How many at most (50 if not said, {LIST_MOST} at most)'}},
-          optional=('collection', 'tag', 'trash', 'unfiled', 'offset', 'limit', *FILTERS), kind='read', touches=TOUCHES)
+          optional=('collection', 'tag', 'trash', 'unfiled', 'offset', 'limit', *FILTERS), kind='read', touches=TOUCHES, label={'en': 'List references', 'ko': '참고문헌 목록'})
 def list_(call):
     lib, a = _library(call), call.args
     trash = bool(a.get('trash'))
@@ -879,7 +879,7 @@ def _pages(said: str) -> list[int]:
           params={'id': {'type': 'string', 'description': "The reference's id"},
                   'pages': {'type': 'string', 'description': 'Which pages, from 1: "3", "3-5" or "1,4" (1-3 if not said)'},
                   'pdf': {'type': 'integer', 'description': 'Which of its PDFs, from 1, if it has more than one (1 if not said)'}},
-          optional=('pages', 'pdf'), kind='read', touches=TOUCHES)
+          optional=('pages', 'pdf'), kind='read', touches=TOUCHES, label={'en': 'Read a PDF', 'ko': 'PDF 읽기'})
 def fulltext(call):
     i = _item(_library(call), call.args.get('id'))
     pages = _pages(call.args.get('pages') or '1-3')
@@ -895,7 +895,7 @@ def fulltext(call):
 
 @app.tool('notes', "Read the notes of one or more references: gives each one's id, title and note.",
           params={'ids': {'type': 'array', 'items': {'type': 'string'}, 'description': "The references' ids (at most 50)"}},
-          kind='read', touches=TOUCHES)
+          kind='read', touches=TOUCHES, label={'en': 'Read notes', 'ko': '노트 읽기'})
 def notes(call):
     lib, ids = _library(call), list(dict.fromkeys(call.args.get('ids') or []))
     if not ids or len(ids) > 50:
@@ -1078,7 +1078,7 @@ def ris(items) -> str:
                   'collection': {'type': 'string', 'description': "Or a collection's name, path or id: all of it, those inside it too"},
                   'to_files': {'type': 'boolean', 'description': "Also put it in the person's files (bibcat's own folder there), as a file to open or download"},
                   'name': {'type': 'string', 'description': 'With to_files: the file name (references.bib if not said)'}},
-          optional=('ids', 'collection', 'to_files', 'name'), kind='read', touches=TOUCHES)
+          optional=('ids', 'collection', 'to_files', 'name'), kind='read', touches=TOUCHES, label={'en': 'Export references', 'ko': '참고문헌 내보내기'})
 def export(call):
     text = _exported(call)
     if not call.args.get('to_files'):
@@ -1122,7 +1122,7 @@ app.page_tool('cite', "Cite references of the bibcat library in a citation style
               params={'ids': {'type': 'array', 'items': {'type': 'string'}, 'description': f"The references' ids, as bibcat_find gives them (the start of one, or a title as it is, does too) (at most {LIST_MOST})"},
                       'style': {'type': 'string', 'enum': ['apa', 'ieee', 'mla', 'harvard1', 'vancouver'], 'description': 'The style: apa (if not said), ieee, mla, harvard1 (Harvard) or vancouver'},
                       'in_text': {'type': 'boolean', 'description': 'Give the in-text citation too, as (Kol, 2021) or [1]'}},
-              optional=('style', 'in_text'), kind='read', touches=TOUCHES, limit=30)
+              optional=('style', 'in_text'), kind='read', touches=TOUCHES, limit=30, label={'en': 'Cite references', 'ko': '인용하기'})
 
 
 # Related works: OpenAlex asked by the server, with the paper's DOI (or its title) alone, as the page asks it from the browser (related.ts);
@@ -1150,7 +1150,7 @@ def _work(w: dict) -> dict:
                   'which': {'type': 'string', 'enum': ['cites', 'cited_by'], 'description': 'cites: the works it cites; cited_by: the works that cite it'},
                   'order': {'type': 'string', 'enum': ['cited', 'year'], 'description': 'cited (most cited first, if not said) or year (newest first)'},
                   'page': {'type': 'integer', 'description': 'Which page, from 1'}},
-          optional=('order', 'page'), kind='read', touches=TOUCHES, limit=40)
+          optional=('order', 'page'), kind='read', touches=TOUCHES, limit=40, label={'en': 'Find related works', 'ko': '관련 문헌 찾기'})
 def related(call):
     from urllib.parse import quote
     lib = _library(call)
@@ -1255,7 +1255,7 @@ def duplicate_groups(items) -> list[list[dict]]:
 
 
 @app.tool('duplicates', 'Find references that are in the bibcat library more than once: groups of the same DOI, or the same title, first author and year, or titles nearly alike; gives each group and why; bibcat_merge makes a group one.',
-          params={}, kind='read', touches=TOUCHES)
+          params={}, kind='read', touches=TOUCHES, label={'en': 'Find duplicates', 'ko': '중복 찾기'})
 def duplicates(call):
     lib = _library(call)
     groups, ids = duplicate_groups(_live_items(lib)), short_ids(lib['items'])

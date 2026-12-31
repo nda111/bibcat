@@ -78,7 +78,7 @@ def _rename_card(user, args, lang) -> str:
 @app.tool('rename_collection', 'Rename a collection of the bibcat library. (컬렉션 이름 바꾸기)',
           params={'collection': {'type': 'string', 'description': "The collection (name, path or id)"},
                   'name': {'type': 'string', 'description': 'Its new name'}},
-          kind='change', touches=TOUCHES, card=_rename_card, step=True)
+          kind='change', touches=TOUCHES, card=_rename_card, step=True, label={'en': 'Rename a collection', 'ko': '컬렉션 이름 바꾸기'})
 @stepped({'en': 'Rename a collection', 'ko': '컬렉션 이름 바꾸기'})
 def rename_collection(call):
     lib, c, name = _rename_plan(call.user, call.args)
@@ -150,7 +150,7 @@ def _move_card(user, args, lang) -> str:
           params={'collection': {'type': 'string', 'description': "The collection to move (name, path or id)"},
                   'inside': {'type': 'string', 'description': 'The collection to put it in (name, path or id); the top if not said'},
                   'before': {'type': 'string', 'description': 'A collection where it goes (name, path or id), to put it just before that one'}},
-          optional=('inside', 'before'), kind='change', touches=TOUCHES, card=_move_card, step=True)
+          optional=('inside', 'before'), kind='change', touches=TOUCHES, card=_move_card, step=True, label={'en': 'Move a collection', 'ko': '컬렉션 옮기기'})
 @stepped({'en': 'Move a collection', 'ko': '컬렉션 옮기기'})
 def move_collection(call):
     lib, c, up, moving = _move_plan(call.user, call.args)
@@ -215,7 +215,7 @@ def _merge_card(user, args, lang) -> str:
 @app.tool('merge_collection', "Merge a collection of the bibcat library into another: its references are put in the other, the collections inside it move there, and it's removed. No reference is removed from the library. (컬렉션 합치기)",
           params={'collection': {'type': 'string', 'description': "The collection merged away (name, path or id)"},
                   'into': {'type': 'string', 'description': 'The collection it goes into (name, path or id)'}},
-          kind='change', touches=TOUCHES, card=_merge_card, step=True)
+          kind='change', touches=TOUCHES, card=_merge_card, step=True, label={'en': 'Merge collections', 'ko': '컬렉션 합치기'})
 @stepped({'en': 'Merge collections', 'ko': '컬렉션 합치기'})
 def merge_collection(call):
     lib, c, into, items, inside = _merge_plan(call.user, call.args)
@@ -256,7 +256,7 @@ def _remove_card(user, args, lang) -> str:
 
 @app.tool('remove_collection', "Remove an empty collection of the bibcat library (and the empty ones inside it). One with references in it is refused: say so, and file them elsewhere or merge it first. (컬렉션 지우기)",
           params={'collection': {'type': 'string', 'description': "The collection (name, path or id)"}},
-          kind='change', touches=TOUCHES, card=_remove_card, step=True)
+          kind='change', touches=TOUCHES, card=_remove_card, step=True, label={'en': 'Remove a collection', 'ko': '컬렉션 지우기'})
 @stepped({'en': 'Remove a collection', 'ko': '컬렉션 지우기'})
 def remove_collection(call):
     lib, c, gone = _remove_plan(call.user, call.args)
@@ -286,7 +286,7 @@ def _cut(s, n) -> str:
           params={'collection': {'type': 'string', 'description': "Only this collection (name, path or id) and those inside it: to split it into sub-collections"},
                   'offset': {'type': 'integer', 'description': 'How many references to skip (from 0)'},
                   'limit': {'type': 'integer', 'description': f'How many at most ({OUTLINE_MOST} if not said, {OUTLINE_MOST} at most)'}},
-          optional=('collection', 'offset', 'limit'), kind='read', touches=TOUCHES)
+          optional=('collection', 'offset', 'limit'), kind='read', touches=TOUCHES, label={'en': 'Look over the library', 'ko': '서재 훑어보기'})
 def outline(call):
     from .tools import _rank, _venue, _year
     lib, a = _lib(call.user), call.args
@@ -773,7 +773,7 @@ def _line200(s) -> str:
           'To split one collection A into collections inside it: "new: A/Topic", "A/Topic: id, id" (filed into one inside A, each moves out of A into it). '
           'Step 2 of 2: call it right after bibcat_outline (reading the outline changes nothing; this shows the card). Gives what was done, and what was skipped. (서재 정리, 분류, 옮기기, 컬렉션 안에서 나누기)',
           params={'plan': {'type': 'array', 'items': {'type': 'string'}, 'description': f'Your plan, made from the outline: the steps, one a line, in order (at most {PLAN_LINES})'}},
-          kind='change', touches=TOUCHES, card=_organize_card, limit=120, step=True)
+          kind='change', touches=TOUCHES, card=_organize_card, limit=120, step=True, label={'en': 'Organize the library', 'ko': '서재 정리'})
 def organize(call):
     plan = _Plan(_lib(call.user), call.args.get('plan'))
     _play(plan)  # (the plan as a whole, as the card showed it: still one that can be done)
