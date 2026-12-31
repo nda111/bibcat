@@ -1,6 +1,6 @@
 ---
 name: organize-bibcat-library
-description: Tidy, clean up, organize, sort, classify or regroup my bibcat library and its collections by topic, or split one collection into collections inside it (내 서재 정리해 줘, 라이브러리 정리, 서재 정리, 정리해 줘, 분류, 주제별로 묶기, 이 컬렉션 안에서 카테고리 나눠줘, 하위 컬렉션으로 나누기). Use when the person asks for that; not for listing, finding, reading or citing references.
+description: Tidy, clean up, organize, sort, classify or regroup my bibcat library and its collections by topic, or split one collection into collections inside it, or suggest topics or categories for the papers in one (내 서재 정리해 줘, 라이브러리 정리, 서재 정리, 정리해 줘, 분류, 주제별로 묶기, 이 컬렉션 안에서 카테고리 나눠줘, 하위 컬렉션으로 나누기, 이 컬렉션 논문들 주제 제안해 줘, 카테고리 추천). Use when the person asks for that; not for listing, finding, reading or citing references.
 metadata:
   title: Organize a bibcat library
   title-ko: bibcat 서재 정리

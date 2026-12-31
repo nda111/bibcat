@@ -120,17 +120,62 @@ def _short(i: dict, ids: dict | None = None) -> dict:
     copy right (every tool takes it back)"""
     csl = i.get('csl') or {}
     return {'title': str(csl.get('title') or ''), 'authors': _authors(csl), 'year': _year(csl), 'venue': _venue(csl),
-            'doi': str(csl.get('DOI') or ''), 'has_pdf': bool(i.get('files')), 'id': (ids or {}).get(i['id'], i['id'])}
+            'doi': str(csl.get('DOI') or ''), 'has_pdf': bool(i.get('files')), **({'tags': list(i['tags'])} if i.get('tags') else {}),
+            'id': (ids or {}).get(i['id'], i['id'])}
+
+
+def _said_collection(name) -> tuple[str, str]:
+    """A collection as a model may name it: its words (quotes, "The collection open in bibcat: …" and runs of spaces gone; "A / B" as "A/B"),
+    and the id said with it ("(bibcat collection id: X)", as the window's scope gives it), if any"""
+    s = str(name or '').strip()
+    m = re.search(r'\(?\s*(?:bibcat\s+)?collection\s+id\s*:\s*([^\s)]+)\s*\)?', s, re.I)
+    sid = m[1].strip('"\'`') if m else ''
+    s = (s[:m.start()] + s[m.end():]) if m else s
+    s = re.sub(r'^\s*the collection open in bibcat\s*:\s*', '', s, flags=re.I)
+    s = re.sub(r'\s*,?\s*with those inside it\.?\s*$', '', s, flags=re.I).strip().strip('.').strip()
+    s = s.strip('"\'`\u201c\u201d\u2018\u2019\u300c\u300d').strip()
+    s = re.sub(r'\s*/\s*', '/', re.sub(r'\s+', ' ', s)).strip('/')
+    return s, sid
+
+
+def _collection_tries(lib, name) -> tuple[dict | None, list[dict]]:
+    """One of the account's collections (its own and those shared with it) as named: by its id; then its name or path ("A/B") as
+    written; then in any case and accents; then without spaces; then a part of one name or path, if only one has it. Gives the one
+    found, or none and those it could be (several alike)"""
+    cs = [c for c in lib['collections'].values() if isinstance(c, dict) and c.get('id') and not c.get('stub')]
+    raw = str(name or '').strip()
+    if isinstance(lib['collections'].get(raw), dict) and not lib['collections'][raw].get('stub'):
+        return lib['collections'][raw], []
+    words, sid = _said_collection(raw)
+    if sid and isinstance(lib['collections'].get(sid), dict) and not lib['collections'][sid].get('stub'):
+        return lib['collections'][sid], []
+    if words in lib['collections'] and not (lib['collections'][words] or {}).get('stub'):
+        return lib['collections'][words], []
+    paths = {c['id']: _path(lib, c) for c in cs}
+    flat = lambda s: re.sub(r'\s+', '', _plain(s))
+    for same in (lambda x: x == words, lambda x: _plain(x) == _plain(words), lambda x: flat(x) == flat(words)):
+        hit = [c for c in cs if same(str(c.get('name') or ''))] or [c for c in cs if same(paths[c['id']])]
+        if len(hit) == 1:
+            return hit[0], []
+        if hit:
+            return None, hit
+    part = flat(words)
+    hit = [c for c in cs if part and (part in flat(c.get('name')) or part in flat(paths[c['id']]))] if len(part) >= 3 else []
+    # (a part of a name and those inside it: the outermost)
+    hit = [c for c in hit if not any(o is not c and o['id'] in _ups(lib, c) for o in hit)]
+    return (hit[0], []) if len(hit) == 1 else (None, hit)
+
+
+def _ups(lib, c) -> set:
+    out, seen = set(), set()
+    while c and c.get('parent') and c['parent'] not in seen:
+        seen.add(c['parent']); out.add(c['parent']); c = lib['collections'].get(c['parent'])
+    return out
 
 
 def _collection(lib, name) -> dict | None:
-    """One of the account's collections by its name (case and accents aside); a path "A/B" for one inside another"""
-    want = _plain(name).strip().strip('/')
-    cs = [c for c in lib['collections'].values() if isinstance(c, dict) and not c.get('stub')]
-    def path(c, seen=()):
-        up = lib['collections'].get(c.get('parent')) if c.get('parent') else None
-        return (path(up, (*seen, c['id'])) + '/' if up and up['id'] not in seen else '') + _plain(c.get('name'))
-    return next((c for c in cs if _plain(c.get('name')) == want), None) or next((c for c in cs if path(c) == want), None)
+    """One of the account's collections as named (see _collection_tries), or None"""
+    return _collection_tries(lib, name)[0]
 
 
 def _within(lib, root) -> set:
@@ -193,10 +238,7 @@ def find(call):
         raise ToolError('bad-args', 'Give some words to look for.')
     within, titles = None, call.args.get('in') == 'title'
     if call.args.get('collection'):
-        c = _collection(lib, call.args['collection'])
-        if not c:
-            raise ToolError('not-found', f'No collection is named {call.args["collection"]!r}. The collections: {_names(lib)}.' + tag_hint(lib, call.args["collection"]))
-        within = _within(lib, c)
+        within = _within(lib, _collection_named(lib, call.args['collection']))
     found = []
     for i in lib['items'].values():
         if not isinstance(i, dict) or not i.get('id') or i.get('trashed') or (within is not None and not within & set(i.get('collections') or [])) or not _kept(i, call.args):
@@ -553,9 +595,7 @@ def plan(user, args) -> dict:
         raise ToolError('too-big', 'At most 10 at once.')
     coll = None
     if args.get('collection'):
-        coll = _collection(lib, args['collection'])
-        if not coll:
-            raise ToolError('not-found', f'No collection is named {args["collection"]!r}. The collections: {_names(lib)}.' + tag_hint(lib, args["collection"]))
+        coll = _collection_named(lib, args['collection'])
         can_change(lib, coll)
     have = {k: i for i in lib['items'].values() if isinstance(i, dict) and not i.get('trashed') and (k := _key(i.get('csl') or {}))}
     out, seen = {'add': [], 'there': [], 'there_new': [], 'unknown': [], 'collection': coll}, set()
@@ -760,12 +800,25 @@ def _rank(i) -> float:
 
 
 def _collection_named(lib, name) -> dict:
-    """A collection by its id, name or path; else not-found naming those there are"""
-    c = lib['collections'].get(name) if isinstance(lib['collections'].get(name), dict) else None
-    c = c if c and not c.get('stub') else _collection(lib, name)
-    if not c:
-        raise ToolError('not-found', f'No collection is named {name!r}. The collections: {_names(lib)}.' + tag_hint(lib, name))
-    return c
+    """A collection by its id, name or path, or a part of one name only one has; else not-found saying what was tried, and the
+    choices (several alike) or the closest names"""
+    c, alike = _collection_tries(lib, name)
+    if c:
+        return c
+    words = _said_collection(name)[0] or str(name or '')
+    tried = 'tried its id, the name or path as written, in any case, without spaces, and as a part of one name'
+    after = (' Never ask the person to paste titles or lists bibcat has: call bibcat_collections for the names and ids, then name one by '
+             'its id or path.')
+    if alike:
+        raise ToolError('bad-args', f'{len(alike)} collections fit {words!r}: ' + '; '.join(f'{_path(lib, x)!r} (id {x["id"]})' for x in alike[:12])
+                        + '. Name one by its path or id.' + after)
+    import difflib
+    cs = [x for x in lib['collections'].values() if isinstance(x, dict) and x.get('id') and not x.get('stub')]
+    near = difflib.get_close_matches(_plain(words), {_plain(_path(lib, x)): _path(lib, x) for x in cs}.keys(), n=5, cutoff=0.4)
+    by = {_plain(_path(lib, x)): _path(lib, x) for x in cs}
+    raise ToolError('not-found', f'No collection is named {words!r} ({tried}).'
+                    + (f' The closest: {", ".join(repr(by[n]) for n in near)}.' if near else '')
+                    + f' The collections: {_names(lib)}.' + tag_hint(lib, words) + after)
 
 
 @app.tool('collections', "List the bibcat library's collections as a tree: each one's id, name, path and how many references are in it (itself, and with those inside it). Ids are for other bibcat tools: never show them to the person. (컬렉션 목록)",
