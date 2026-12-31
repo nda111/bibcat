@@ -1,5 +1,5 @@
 import { AskcatMark } from '@corecat/ui/ask'
-import { askAboutItems, BibcatCommand, servePageToolsOnce, useAskReady } from './ask'
+import { addViews, askAboutItems, BibcatCommand, servePageToolsOnce, useAskReady, type PageNow, type Place } from './ask'
 import type { MenuItem } from '@corecat/ui/components/action-menu'
 import { Button } from '@corecat/ui/components/button'
 import { ButtonMenu } from '@corecat/ui/components/button-menu'
@@ -248,24 +248,39 @@ export function App() {
   }
   const show = (items: Item[]) => { if (items.length === 1) look(items[0]!.id); else if (!compact) setPicked(new Set(items.map((i) => i.id))) }
   // (where it's been: the mouse's Back and Forward buttons go between them)
-  const been = useRef<{ back: Section[]; forth: Section[] }>({ back: [], forth: [] })
+  // (a place: the section, and what askcat's view tools change in it too: the search, the filter, those picked, the one open)
+  const been = useRef<{ back: Place[]; forth: Place[] }>({ back: [], forth: [] })
+  const here = (): Place => ({ section, query, advanced, picked: [...picked], look: compact ? lookId : focus })
+  const keep = (p: Place, by?: 'back' | 'forth') => {
+    if (by === 'back') been.current.forth.push(p)
+    else { been.current.back.push(p); if (by !== 'forth') been.current.forth = [] }
+    if (been.current.back.length > 100) been.current.back.shift()
+  }
   const go = (to: Section, by?: 'back' | 'forth') => {
-    if (sectionKey(to) !== sectionKey(section)) {
-      if (by === 'back') been.current.forth.push(section)
-      else { been.current.back.push(section); if (by !== 'forth') been.current.forth = [] }
-      if (been.current.back.length > 100) been.current.back.shift()
-    }
+    if (sectionKey(to) !== sectionKey(section)) keep(here(), by)
     setSection(to); setAdvanced(null); stopSelecting(); setLookId(null); setFocus(null); setRenaming(false)
   }
-  const there = (s: Section) => s.kind !== 'collection' || libraryStore.get().collections.has(s.id)
+  /** Shown as it was there (Back or Forward to a place) */
+  const showPlace = (p: Place) => {
+    setSection(p.section); setQuery(p.query); setAdvanced(p.advanced); setRenaming(false)
+    setSelectMode(compact && p.picked.length > 1); setPicked(new Set(compact && p.picked.length < 2 ? [] : p.picked))
+    if (compact) setLookId(p.look); else setFocus(p.look)
+  }
+  /** askcat's view tool moving the page: where it was kept, so Back comes back to it */
+  const goView = (to: Partial<Place>) => { keep(here()); showPlace({ ...here(), ...to }) }
+  const there = (p: Place) => p.section.kind !== 'collection' || libraryStore.get().collections.has(p.section.id)
   /** To where it was before (or, forth, after); false: nowhere */
   const stepTo = (by: 'back' | 'forth') => {
     const from = been.current[by]
     let to = from.pop()
     while (to && !there(to)) to = from.pop()
-    if (to) go(to, by)
+    if (to) { keep(here(), by); showPlace(to) }
     return !!to
   }
+  // (askcat's view tools: this page, as drawn last)
+  const now = useRef<PageNow | null>(null)
+  useEffect(() => askReady ? addViews(() => now.current!) : undefined, [askReady])
+  now.current = { library, place: here(), shown, title, move: goView, sortBy: (by, down) => setSort(`${by} ${down ? 'down' : 'up'}`), open: openFile }
   useEffect(() => {
     const step = (e: MouseEvent) => {
       if (e.button !== 3 && e.button !== 4) return
@@ -412,8 +427,9 @@ export function App() {
   // (each held on its own, the latest opened closed first: corecat's rule, every app's)
   // (on a touch screen of any width, and in a narrow window)
   // (the sections gone into: as many Backs as lead back to all references, each to the one before)
-  const path = been.current.back.filter(there), sinceAll = [...path].reverse().findIndex((s) => s.kind === 'all')
-  useBack(compact, section.kind === 'all' ? 0 : Math.min(40, (sinceAll < 0 ? path.length : sinceAll) + 1), () => { if (!stepTo('back')) go({ kind: 'all' }) })
+  const home = (p: Place) => p.section.kind === 'all' && !p.query && !p.advanced
+  const path = been.current.back.filter(there), sinceAll = [...path].reverse().findIndex(home)
+  useBack(compact, home(here()) ? 0 : Math.min(40, (sinceAll < 0 ? path.length : sinceAll) + 1), () => { if (!stepTo('back')) go({ kind: 'all' }) })
   useBack(compact, !!advanced, () => setAdvanced(null))
   useBack(compact, searching, () => { setQuery(''); search.current?.blur() })
   useBack(compact, selecting || picked.size > 0, stopSelecting)
