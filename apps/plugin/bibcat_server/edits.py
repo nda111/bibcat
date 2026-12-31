@@ -796,11 +796,15 @@ def _note_card(user, args, lang) -> str:
     return (f'bibcat 서재의 "{_title(i)}" 노트에 더하기:' if ko else f'Add to the note of "{_title(i)}" in your bibcat library:') + f'\n+ {_cut(str(args["text"]).strip(), 600)}'
 
 
+# (adding to a note is done at once; replacing what the person wrote asks first, though it can be undone: their own words are rewritten)
+_rewrites = lambda user, args: args.get('old') is not None
+
+
 @app.tool('note', "Add to a reference's note in the bibcat library (after what's there), or replace a piece of it: old (exactly once in it) becomes text. Gives the note as it is. (노트, 메모)",
           params={'id': {'type': 'string', 'description': "The reference's id"},
                   'text': {'type': 'string', 'description': 'The text to add (or, with old, what old becomes; empty to take old away)'},
                   'old': {'type': 'string', 'description': 'Text now in the note to replace, once'}},
-          optional=('old',), kind='light', touches=TOUCHES, card=_note_card, step=True, label={'en': 'Edit a note', 'ko': '노트 쓰기'})
+          optional=('old',), kind='light', asks=_rewrites, touches=TOUCHES, card=_note_card, step=True, label={'en': 'Edit a note', 'ko': '노트 쓰기'})
 @stepped({'en': 'Edit a note', 'ko': '노트 고치기'})
 def note(call):
     i, _, after = note_plan(call.user, call.args)
