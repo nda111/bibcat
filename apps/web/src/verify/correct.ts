@@ -5,7 +5,7 @@ import { identify, idKey } from '../lookup'
 import { cslOf } from '../online'
 import { venueOf } from '../pdfrefs/references'
 import type { Checked } from './check'
-import { isOtherEdition, sameVenue, type Found } from './compare'
+import { elsewhere, isOtherEdition, sameVenue, type Found } from './compare'
 import { partedAs } from './mending'
 import { referenceOf } from './reference'
 import { checkedOf } from './store'
@@ -13,8 +13,8 @@ import { checkedOf } from './store'
 export type Off = 'title' | 'authors' | 'year' | 'venue' | 'doi' | 'url'
 
 /** Found only as its preprint, and cited where it came out; or found in a journal, and cited as a conference's (or the other way): where it came
- *  out is left as it's cited */
-const onlyPreprint = (venue: string, f: Found) => isOtherEdition(venue, f.venue) || f.kind === 'arxiv' && !!venue && !/arxiv|\bcorr\b/i.test(venue)
+ *  out is left as it's cited; and so where OpenReview has only its submission to another venue */
+const onlyPreprint = (venue: string, f: Found) => isOtherEdition(venue, f.venue) || f.kind === 'arxiv' && !!venue && !/arxiv|\bcorr\b/i.test(venue) || elsewhere(venue, f)
 const plainUrl = (u: string) => u.trim().toLowerCase().replace(/^https?:\/\/(?:www\.|dx\.)?/, '').replace(/(arxiv\.org\/)(?:abs|pdf)\//, '$1').replace(/v\d+(?:\.pdf)?$|\.pdf$/, '').replace(/\/+$/, '')
 const keyOfUrl = (u: string) => { try { const id = identify(u); return id && (id.kind === 'doi' ? id.doi : `10.48550/arxiv.${id.id}`).toLowerCase() } catch { return null } }
 

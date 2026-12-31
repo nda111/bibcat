@@ -103,6 +103,15 @@ const cutShort = (ref: { families?: string[] }, found: Found) => (found.source =
 
 const STATUS = /\((?:Withdrawn|Desk Rejected|Rejected|Submitted)\)/i, EARLY = /arxiv|\bcorr\b/i
 const cameOut = (f: Found) => f.kind === 'conference' || f.kind === 'journal'
+/** OpenReview's record of one cited as out in another venue (proceedings, a journal): its submission there, not what came out. Only its title
+ *  and authors are gone by: not its year, venue or address */
+export function elsewhere(venue: string, f: Pick<Found, 'source' | 'venue'>) {
+  if (f.source !== 'openreview' || !venue || EARLY.test(venue)) return false
+  const there = f.venue.replace(STATUS, '').trim(), a = knownVenue(venue), b = knownVenue(there)
+  if (a && b) return a.name !== b.name
+  const x = letters(venue), y = letters(there)
+  return !x || !y || !(x.includes(y) || y.includes(x))
+}
 /** Whether where it came out is wrong as it's cited: surely another place, the series its book is in, how it was taken there ("ICLR 2022
  *  Oral"), a place that didn't take it; or not said (one known by its arXiv number is cited as that: `published` says it) */
 function isVenueOff(ref: Cited, found: Found): boolean {

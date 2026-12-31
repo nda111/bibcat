@@ -569,6 +569,17 @@ def _is_venue_off(ref: dict, found: dict) -> bool:  # isVenueOff
     return venue_alone(venue) != venue or (is_series(venue) and bool(found['venue']) and not is_series(found['venue'])) or other_venue(venue, found['venue'])
 
 
+def elsewhere(venue: str, f: dict) -> bool:  # elsewhere: OpenReview's submission of one cited as out in another venue (only its title and authors are gone by)
+    if f['source'] != 'openreview' or not venue or _EARLY.search(venue):
+        return False
+    there = _STATUS.sub('', f['venue']).strip()
+    a, b = known_venue(venue), known_venue(there)
+    if a and b:
+        return a['name'] != b['name']
+    x, y = letters(venue), letters(there)
+    return not x or not y or not (y in x or x in y)
+
+
 def is_other_edition(a: str, b: str) -> bool:  # isOtherEdition
     x, y = known_venue(a), known_venue(b)
     return bool(x) and bool(y) and x['journal'] != y['journal']
@@ -1109,7 +1120,7 @@ def reference_of(i: dict) -> dict:  # referenceOf: a reference as the check take
 VERDICTS = ('retracted', 'differs', 'missing', 'unsure', 'confirmed')
 SELDOM = ('web', 'software', 'thesis', 'report')
 FROM_DATACITE = J(r'^10\.(?:48550|5281|6084|17605|5061|7910)\/')
-RULES = 2  # (as check.ts's: counted up as a check says something else of the same reference)
+RULES = 3  # (as check.ts's: counted up as a check says something else of the same reference)
 
 
 def check(ref: dict) -> dict:  # check
@@ -1264,7 +1275,8 @@ def _look_into(ref: dict) -> dict:  # lookInto
     fit = {**best['fit'],
            'year': True if any(c['fit']['title'] == 'same' and c['fit']['first'] is not False and c['fit']['year'] for c in could) else best['fit']['year'],
            'authors': True if any(c['fit']['title'] == 'same' and c['fit']['authors'] for c in could) else best['fit']['authors']}
-    different = [d for d in differences(ref, found, fit) if d['field'] != 'venue' or not by_its_doi] + _id_wrong(ref, wrong_id, found)
+    away = elsewhere(ref['venue'], found)  # (OpenReview's submission of one cited as out elsewhere: only its title and authors are gone by)
+    different = [d for d in differences(ref, found, fit) if (d['field'] != 'venue' or not by_its_doi) and (not away or d['field'] in ('title', 'authors'))] + _id_wrong(ref, wrong_id, found)
     out = {
         'verdict': 'retracted' if gone else 'differs' if different else 'confirmed', 'found': found, 'differences': different, 'wrongId': wrong_id,
         'corrected': any(J(r'correct|errat|corrig', I).search(u['type']) for u in found['updates']), 'asked': listed(),
@@ -1306,7 +1318,7 @@ def checked_of(item: dict) -> dict | None:  # checkedOf: what's known of one, if
 
 # ---------- verify/correct.ts ----------
 def _only_preprint(venue: str, f: dict) -> bool:  # onlyPreprint
-    return is_other_edition(venue, f['venue']) or (f['kind'] == 'arxiv' and bool(venue) and not J(r'arxiv|\bcorr\b', I).search(venue))
+    return is_other_edition(venue, f['venue']) or (f['kind'] == 'arxiv' and bool(venue) and not J(r'arxiv|\bcorr\b', I).search(venue)) or elsewhere(venue, f)
 
 
 def _plain_url(u: str) -> str:  # plainUrl

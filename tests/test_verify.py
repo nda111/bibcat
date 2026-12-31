@@ -151,7 +151,7 @@ def main():
         missed = [u for u in case['answers'] if u not in core.asked]
         assert not missed, (name, missed)  # (every answer of the case was asked for: none of its addresses is mistyped)
         r = got[name][0]
-        assert r['rules'] == verify.RULES == 2 and set(r) <= {'verdict', 'found', 'differences', 'wrongId', 'why', 'corrected', 'published', 'rules', 'edition', 'asked', 'kind'}, r
+        assert r['rules'] == verify.RULES == 3 and set(r) <= {'verdict', 'found', 'differences', 'wrongId', 'why', 'corrected', 'published', 'rules', 'edition', 'asked', 'kind'}, r
         json.dumps(r)
 
     # confirmed by its DOI: nothing else asked
@@ -196,7 +196,7 @@ def main():
     assert r['differences'] == [{'field': 'venue', 'cited': 'ICLR 2024', 'found': 'ICLR 2024 (Withdrawn)'}] and r['asked'][-1] == {'source': 'openreview', 'answer': 'found'}, r
     # a web page: not looked for
     r, _ = got['web']
-    assert r == {'verdict': 'unsure', 'why': 'web', 'differences': [], 'asked': [], 'kind': 'web', 'rules': 2}, r
+    assert r == {'verdict': 'unsure', 'why': 'web', 'differences': [], 'asked': [], 'kind': 'web', 'rules': 3}, r
 
     # stored as a page stores it; an older check's is not known any more, one said by hand still is
     i = CASES['confirmed']['item']

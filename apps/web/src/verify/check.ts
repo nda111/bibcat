@@ -1,5 +1,5 @@
 // One reference looked up, and what came of it
-import { differences, fits, isGood, isIt, letters, outIn, score, script, takenBack, type Difference, type Fit, type Found, type SourceId } from './compare'
+import { differences, elsewhere, fits, isGood, isIt, letters, outIn, score, script, takenBack, type Difference, type Fit, type Found, type SourceId } from './compare'
 import type { Kind, Reference } from './list'
 import { knownVenue, otherVenue } from './venues'
 import { bySearch, byDoi, openReviewHere, parted, Unanswered } from './lookup'
@@ -41,7 +41,7 @@ const SELDOM: Kind[] = ['web', 'software', 'thesis', 'report'] // (what's in non
 const FROM_DATACITE = /^10\.(?:48550|5281|6084|17605|5061|7910)\//
 
 /** Counted up as a check says something else of the same reference: what an older one said is looked up again */
-export const RULES = 2
+export const RULES = 3
 export const check = async (ref: Reference, signal: AbortSignal): Promise<Checked> => ({ ...(await lookInto(ref, signal)), rules: RULES })
 async function lookInto(ref: Reference, signal: AbortSignal): Promise<Checked> {
   // (a web page, a program, with nothing that's a publication's number: none of them has such; not asked, said so)
@@ -150,7 +150,9 @@ async function lookInto(ref: Reference, signal: AbortSignal): Promise<Checked> {
   const gone = takenBack(found) ?? could.filter((c) => isGood(c.fit)).map((c) => takenBack(c.found)).find(Boolean)
   // (years and names may be another version's of the same work)
   const fit: Fit = { ...best.fit, year: could.some((c) => c.fit.title === 'same' && c.fit.first !== false && c.fit.year) ? true : best.fit.year, authors: could.some((c) => c.fit.title === 'same' && c.fit.authors) ? true : best.fit.authors }
-  const different = [...differences(ref, found, fit).filter((d) => d.field !== 'venue' || !byItsDoi), ...idWrong(ref, wrongId, found)]
+  // (OpenReview's submission of one cited as out elsewhere: only its title and authors are gone by)
+  const away = elsewhere(ref.venue, found)
+  const different = [...differences(ref, found, fit).filter((d) => (d.field !== 'venue' || !byItsDoi) && (!away || d.field === 'title' || d.field === 'authors')), ...idWrong(ref, wrongId, found)]
   return {
     verdict: gone ? 'retracted' : different.length ? 'differs' : 'confirmed', found, differences: different, wrongId, corrected: found.updates.some((u) => /correct|errat|corrig/i.test(u.type)), asked: list(), kind: ref.kind === 'other' ? found.kind : ref.kind,
     ...(ref.arxiv && isOut(found) && (!ref.venue || /arxiv|\bcorr\b/i.test(ref.venue)) && { published: outIn(found) }),
