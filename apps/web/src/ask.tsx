@@ -249,7 +249,7 @@ export function addViews(page: () => PageNow): () => void {
       } }),
     addPageView({ name: 'open_collection', about: "Go to a collection on bibcat's page, or to all references, those in no collection, a tag's, or the trash.",
       params: { type: 'object', properties: { collection: { type: 'string', description: "The collection's name, path (\"A/B\") or id; or all, unfiled, trash, or #tag" } }, required: ['collection'] },
-      done: { en: 'Opened {collection}', ko: '{collection} 열었어요' },
+      done: { en: 'Opened {collection}', ko: '{collection}(으)로 갔어요' },
       run: async (a) => {
         const p = page(), said = String(a.collection ?? '').trim(), low = said.toLowerCase()
         let section: Section
@@ -284,7 +284,7 @@ export function addViews(page: () => PageNow): () => void {
       } }),
     addPageView({ name: 'sort_by', about: "Sort the list on bibcat's page by title, authors, year, venue, date added, type, or the library's own order.",
       params: { type: 'object', properties: { by: { type: 'string', enum: Object.keys(SORTS) }, order: { type: 'string', enum: ['asc', 'desc'], description: 'asc (if not said) or desc' } }, required: ['by'] },
-      done: { en: 'Sorted by {by}', ko: '{by} 순으로 정렬했어요' },
+      done: { en: 'Sorted by {by}', ko: '목록을 정렬했어요' },
       run: async (a) => {
         const by = SORTS[String(a.by)]
         if (!by) throw new PageToolError('bad-args', `by is one of: ${Object.keys(SORTS).join(', ')}.`)
