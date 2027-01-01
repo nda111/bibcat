@@ -27,13 +27,17 @@ const csp: Plugin = {
   ],
 }
 
-// What has it work without a network (see src/offline.js): told all the scripts and styles there are, and called anew with each build
+// What has it work without a network (see src/offline.js): told all the scripts and styles there are, and named anew whenever what the
+// build holds changes (a hash of every file it writes and of the public files, not of the time: two builds of the same code are the same)
 const offline: Plugin = {
   name: 'bibcat-offline',
   apply: 'build',
   generateBundle(_, bundle) {
     const core = ['./', 'privacy.html', 'app.webmanifest', 'icons/logo.svg', 'app-logo.js', ...Object.keys(bundle).filter((f) => /\.(m?js|css)$/.test(f))]
-    this.emitFile({ type: 'asset', fileName: 'offline.js', source: readFileSync(here('src/offline.js'), 'utf8').replace('__VERSION__', createHash('sha256').update(core.join()).update(String(Date.now())).digest('hex').slice(0, 12)).replace('__CORE__', JSON.stringify(core)) })
+    const held = createHash('sha256').update(core.join())
+    for (const f of Object.keys(bundle).sort()) { const o = bundle[f]; held.update(f).update(o.type === 'chunk' ? o.code : o.source) }
+    for (const f of ['app.webmanifest', 'icons/logo.svg', 'app-logo.js']) held.update(f).update(readFileSync(here(`public/${f}`)))
+    this.emitFile({ type: 'asset', fileName: 'offline.js', source: readFileSync(here('src/offline.js'), 'utf8').replace('__VERSION__', held.digest('hex').slice(0, 12)).replace('__CORE__', JSON.stringify(core)) })
   },
 }
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url))
