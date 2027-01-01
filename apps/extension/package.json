@@ -17,6 +17,6 @@
     "wxt": "^0.21.5"
   },
   "dependencies": {
-    "@corecat/extension": "file:/home/airlab/.cache/csw-studio/stage/corecat/v1.13.0/corecat-extension-1.13.0.tgz"
+    "@corecat/extension": "https://github.com/nda111/corecat/releases/download/v1.13.0/corecat-extension-1.13.0.tgz"
   }
 }
