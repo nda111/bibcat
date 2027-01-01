@@ -63,8 +63,14 @@ notices.set('fonts', ['Arimo', 'NotoSansKR'].map((f) => `${f === 'Arimo' ? 'Arim
 const told = `THIRD-PARTY NOTICES\n\nbibcat is made with the software and data below, each under its own licence.\nbibcat's own licence is another: the GNU Affero General Public License, version 3 (the file LICENSE).\nThis file is written by the build (apps/web/vite.config.ts).\n\n${[...notices].sort(([a], [b]) => a.localeCompare(b)).flatMap(([, text]) => text || []).join(`\n\n${'-'.repeat(80)}\n\n`)}\n`
 for (const to of [here('../../THIRD_PARTY_NOTICES.txt'), here('public/licenses.txt')]) if (!existsSync(to) || readFileSync(to, 'utf8') !== told) writeFileSync(to, told)
 
+// The version, and the day it's dated in CHANGELOG.md (About's "updated"): not the time of the build, so that two builds of the same
+// code are the same bytes (a release's build is compared with the wheel staged before it). Noon UTC is that day in nearly every time zone.
+const version: string = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version
+const dated = readFileSync(here('../../CHANGELOG.md'), 'utf8').match(new RegExp(`^## ${version.replace(/\./g, '\\.')} \\((\\d{4}-\\d{2}-\\d{2})\\)`, 'm'))?.[1]
+const built = dated ? `${dated}T12:00:00.000Z` : new Date().toISOString()
+
 export default defineConfig({
-  define: { __VERSION__: JSON.stringify(JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version), __BUILT__: JSON.stringify(new Date().toISOString()) },
+  define: { __VERSION__: JSON.stringify(version), __BUILT__: JSON.stringify(built) },
   build: { rollupOptions: { input: [here('index.html'), here('privacy.html')] } },
   base: './', // works at a domain's root and under /bibcat/ alike
   // (corecatUi first: React loaded once, the app's; and corecat's loading between pages in each)
