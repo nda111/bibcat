@@ -35,7 +35,7 @@ const offline: Plugin = {
   generateBundle(_, bundle) {
     const core = ['./', 'privacy.html', 'app.webmanifest', 'icons/logo.svg', 'app-logo.js', ...Object.keys(bundle).filter((f) => /\.(m?js|css)$/.test(f))]
     const held = createHash('sha256').update(core.join())
-    for (const f of Object.keys(bundle).sort()) { const o = bundle[f]; held.update(f).update(o.type === 'chunk' ? o.code : o.source) }
+    for (const [f, o] of Object.entries(bundle).sort(([a], [b]) => a.localeCompare(b))) held.update(f).update('code' in o ? o.code : o.source)
     for (const f of ['app.webmanifest', 'icons/logo.svg', 'app-logo.js']) held.update(f).update(readFileSync(here(`public/${f}`)))
     this.emitFile({ type: 'asset', fileName: 'offline.js', source: readFileSync(here('src/offline.js'), 'utf8').replace('__VERSION__', held.digest('hex').slice(0, 12)).replace('__CORE__', JSON.stringify(core)) })
   },
